@@ -1,0 +1,8 @@
+AURORA_UI_CONFIG_V1
+animations=true
+hide_game_hud=true
+notifications=true
+quality=2.000000
+show_banner=false
+sprites=true
+theme=1.000000

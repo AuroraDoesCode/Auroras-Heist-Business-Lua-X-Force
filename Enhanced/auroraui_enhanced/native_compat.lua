@@ -1,0 +1,190 @@
+ 
+local M={}
+local Registry=require("auroraui_enhanced.native_registry")
+M.registry=Registry
+local defs={
+ ['VEHICLE.GET_VEHICLE_NUMBER_PLATE_TEXT']={0x7CE1CCB9B293020E,'s','i'},
+ ['VEHICLE.SET_VEHICLE_NUMBER_PLATE_TEXT']={0x95A88F0B409CDA47,'0','is'},
+ ['VEHICLE.GET_VEHICLE_NUMBER_PLATE_TEXT_INDEX']={0xF11BC2DD9A3E7195,'i','i'},
+ ['VEHICLE.SET_VEHICLE_NUMBER_PLATE_TEXT_INDEX']={0x9088EB5A43FFB0A1,'0','ii'},
+ ['PED.HAS_PED_HEAD_BLEND_FINISHED']={0x654CD0A825161131,'b','i'},
+ ['PED.GET_PED_DECORATION_ZONE_FROM_HASHES']={0x9FD452BFBE7A7A8B,'i','hh'},
+ ['PED.ADD_PED_DECORATION_FROM_HASHES']={0x5F5D1665E352A839,'0','ihh'},
+ ['PED.IS_PED_COMPONENT_VARIATION_VALID']={0xE825F6B6CEA7671D,'b','iiii'},
+
+ ['VEHICLE.GET_VEHICLE_TYRES_CAN_BURST']={0x678B9BB8C3F58FEB,'b','i'},
+ ['VEHICLE.SET_VEHICLE_TYRES_CAN_BURST']={0xEB9DC3C7D8596C46,'0','ib'},
+ ['VEHICLE.GET_IS_VEHICLE_ENGINE_RUNNING']={0xAE31E7DF9B5B132E,'b','i'},
+ ['PLAYER.PLAYER_ID']={0x4F8644AF03D0E0D6,'i',''},
+ ['PLAYER.GET_PLAYER_INVINCIBLE']={0xB721981B2B939E07,'b','i'},
+ ['PLAYER.SET_PLAYER_INVINCIBLE']={0x239528EACDC3E7DE,'0','ib'},
+ ['PLAYER.GET_MAX_WANTED_LEVEL']={0x462E0DB9B137DC5F,'i',''},
+ ['PLAYER.SET_MAX_WANTED_LEVEL']={0xAA5F02DB48D704B9,'0','i'},
+ ['PLAYER.GET_PLAYER_WANTED_LEVEL']={0xE28E54788CE8F12D,'i','i'},
+ ['PLAYER.CLEAR_PLAYER_WANTED_LEVEL']={0xB302540597885499,'0','i'},
+ ['PLAYER.GET_PLAYER_MAX_ARMOUR']={0x92659B4CE1863CB3,'i','i'},
+ ['ENTITY.GET_ENTITY_MAX_HEALTH']={0x15D757606D170C3C,'i','i'},
+ ['ENTITY.SET_ENTITY_HEALTH']={0x6B76DC1F3AE6E6A3,'0','iiih'},
+ ['PED.SET_PED_ARMOUR']={0xCEA04D83135264CC,'0','ii'},
+ ['WEAPON.IS_WEAPON_VALID']={0x937C71165CF334B3,'b','h'},
+ ['WEAPON.HAS_PED_GOT_WEAPON']={0x8DECB02F88F428BC,'b','ihb'},
+ ['WEAPON.GIVE_WEAPON_TO_PED']={0xBF0FD6E56C964FCB,'0','ihibb'},
+ ['WEAPON.ADD_AMMO_TO_PED']={0x78F0424C34306220,'0','ihi'},
+ ['WEAPON.SET_PED_INFINITE_AMMO_CLIP']={0x183DADC6AA953186,'0','ib'},
+ ['STREAMING.IS_MODEL_A_PED']={0x75816577FEA6DAD5,'b','h'},
+ ['PLAYER.SET_PLAYER_MODEL']={0x00A1CADD00108836,'0','ih'},
+ ['PED.GET_PED_PALETTE_VARIATION']={0xE3DD5F2A84B42281,'i','ii'},
+ ['PED.SET_PED_HEAD_BLEND_DATA']={0x9414E18B9434C2FE,'0','iiiiiiifffb'},
+ ['PED.GET_PED_HEAD_OVERLAY_NUM']={0xCF1CE768BB43480E,'i','i'},
+ ['ENTITY.GET_ENTITY_SPEED']={0xD5037BA82E12416F,'f','i'},
+ ['VEHICLE.GET_VEHICLE_ESTIMATED_MAX_SPEED']={0x53AF99BAA671CA47,'f','i'},
+ ['VEHICLE.SET_VEHICLE_FIXED']={0x115722B1B9C14C1C,'0','i'},
+ ['VEHICLE.SET_VEHICLE_ENGINE_ON']={0x2497C4717C8B881E,'0','ibbb'},
+ ['VEHICLE.GET_VEHICLE_LIVERY']={0x2BB9230590DA5E8A,'i','i'},
+ ['VEHICLE.GET_VEHICLE_LIVERY_COUNT']={0x87B63E25A529D526,'i','i'},
+ ['VEHICLE.SET_VEHICLE_LIVERY']={0x60BF608F1B8CD1B6,'0','ii'},
+ ['VEHICLE.GET_VEHICLE_XENON_LIGHT_COLOR_INDEX']={0x3DFF319A831E0CDB,'i','i'},
+ ['VEHICLE.DOES_EXTRA_EXIST']={0x1262D55792428154,'b','ii'},
+ ['VEHICLE.IS_VEHICLE_EXTRA_TURNED_ON']={0xD2E6822DBFD6C8BD,'b','ii'},
+ ['VEHICLE.SET_VEHICLE_EXTRA']={0x7EE3A3C5E4A40CC9,'0','iib'},
+ ['VEHICLE.SET_VEHICLE_TYRE_SMOKE_COLOR']={0xB5BA80F839791C0F,'0','iiii'},
+ ['VEHICLE.SET_VEHICLE_COLOURS']={0x4F1D4BE3A7F24601,'0','iii'},
+ ['VEHICLE.SET_VEHICLE_MOD_COLOR_1']={0x43FEB945EE7F85B8,'0','iiii'},
+ ['VEHICLE.SET_VEHICLE_MOD_COLOR_2']={0x816562BADFDEC83E,'0','iii'},
+ ['VEHICLE.GET_VEHICLE_MOD_VARIATION']={0xB3924ECD70E095DC,'i','ii'},
+ ['VEHICLE.GET_MOD_TEXT_LABEL']={0x8935624F8C5592CC,'s','iii'},
+ ['VEHICLE.GET_LIVERY_NAME']={0xB4C7A93837C91A1F,'s','ii'},
+ ['ENTITY.IS_ENTITY_A_VEHICLE']={0x6AC7003FA6E5575E,'b','i'},
+ ['VEHICLE.IS_VEHICLE_SEAT_FREE']={0x22AC59A870E6A669,'b','iib'},
+ ['ENTITY.SET_ENTITY_COORDS_NO_OFFSET']={0x239A3351AC1DA385,'0','ifffbbb'},
+ ['VEHICLE.GET_VEHICLE_ENGINE_HEALTH']={0xC45D23BAF168AAB8,'f','i'},
+ ['VEHICLE.GET_VEHICLE_BODY_HEALTH']={0xF271147EB7B40F12,'f','i'},
+ ['PED.SET_PED_FACE_FEATURE']={0x71A5C1DBA060049E,'0','iif'},
+ ['PED.SET_PED_HAIR_COLOR']={0x4CFFC65454C93A49,'0','iii'},
+ ['PED.SET_PED_EYE_COLOR']={0x50B56988B170AFDF,'0','ii'},
+ ['PED.GET_PED_EYE_COLOR']={0x76BBA2CEE66D47E9,'i','i'},
+ ['PED.GET_PED_HEAD_OVERLAY_VALUE']={0xA60EF3B6461A4D43,'i','ii'},
+ ['PED.SET_PED_HEAD_OVERLAY']={0x48F44967FA05CC1E,'0','iiif'},
+ ['PED.SET_PED_HEAD_OVERLAY_COLOR']={0x497BF74A7B9CB952,'0','iiiii'},
+ ['PED.GET_NUM_HAIR_COLORS']={0xE5C0CF872C2AD150,'i',''},
+ ['PED.GET_NUM_MAKEUP_COLORS']={0xD1F7CA1535D22818,'i',''},
+ ['ENTITY.DOES_ENTITY_EXIST']={0x7239B21A38F536BA,'b','i'},
+ ['ENTITY.GET_ENTITY_HEALTH']={0xEEF059FAD016D209,'i','i'},
+ ['ENTITY.GET_ENTITY_MODEL']={0x9F47B058362C84B5,'h','i'},
+ ['ENTITY.IS_ENTITY_DEAD']={0x5F9532F3B5CC2551,'b','ib'},
+ ['ENTITY.GET_ENTITY_HEADING']={0xE83D4F9BA2A38914,'f','i'},
+ ['ENTITY.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS']={0x1899F328B0E12848,'v','ifff'},
+ ['PLAYER.PLAYER_PED_ID']={0xD80958FC74E988A6,'i',''},
+ ['PED.GET_PED_DRAWABLE_VARIATION']={0x67F3780DD425D4FC,'i','ii'},
+ ['PED.GET_PED_TEXTURE_VARIATION']={0x04A355E041E004E6,'i','ii'},
+ ['PED.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS']={0x27561561732A7842,'i','ii'},
+ ['PED.GET_NUMBER_OF_PED_TEXTURE_VARIATIONS']={0x8F7156A3142A6BAD,'i','iii'},
+ ['PED.GET_PED_PROP_INDEX']={nil,'i','ii'},
+ ['PED.GET_PED_PROP_TEXTURE_INDEX']={0xE131A28626F81AB2,'i','ii'},
+ ['PED.GET_NUMBER_OF_PED_PROP_DRAWABLE_VARIATIONS']={0x5FAF9754E789FB47,'i','ii'},
+ ['PED.GET_NUMBER_OF_PED_PROP_TEXTURE_VARIATIONS']={0xA6E7F1CEB523E171,'i','iii'},
+ ['PED.CLEAR_PED_PROP']={0x0943E5B8E078E76E,'0','ii'},
+ ['PED.SET_PED_PROP_INDEX']={nil,'0','iiiib'},
+ ['PED.SET_PED_COMPONENT_VARIATION']={0x262B14F48D29DE80,'0','iiiii'},
+ ['PED.GET_PED_ARMOUR']={0x9483AF821605B1D8,'i','i'},
+ ['PED.GET_VEHICLE_PED_IS_IN']={0x9A9112A0FE9A4713,'i','ib'},
+ ['PED.RESET_PED_MOVEMENT_CLIPSET']={0xAA74EC0CB0AAEA2C,'0','if'},
+ ['PED.SET_PED_MOVEMENT_CLIPSET']={0xAF8A94EDE7712BEF,'0','isf'},
+ ['PED.SET_PED_INTO_VEHICLE']={0xF75B0D629E1C063D,'0','iii'},
+ ['TASK.CLEAR_PED_SECONDARY_TASK']={0x176CECF6F920D707,'0','i'},
+ ['TASK.CLEAR_PED_TASKS_IMMEDIATELY']={0xAAA34F8A7CB32098,'0','i'},
+ ['ENTITY.IS_ENTITY_PLAYING_ANIM']={0x1F0B79228E461EC9,'b','issi'},
+ ['PED.IS_PED_USING_ANY_SCENARIO']={0x57AB4A3080F85143,'b','i'},
+ ['TASK.IS_PED_ACTIVE_IN_SCENARIO']={0xAA135F9482C82CC3,'b','i'},
+ ['TASK.STOP_ANIM_TASK']={0x97FF36A1D40EA00A,'0','issf'},
+ ['TASK.CLEAR_PED_TASKS']={0xE1EF3C1216AFF2CD,'0','i'},
+ ['TASK.TASK_PLAY_ANIM']={0xEA47FE3719165B94,'0','issffiifbbb'},
+ ['TASK.TASK_START_SCENARIO_IN_PLACE']={0x142A02425FF02BD9,'0','isib'},
+ ['STREAMING.DOES_ANIM_DICT_EXIST']={0x2DA49C3B79856961,'b','s'},
+ ['STREAMING.HAS_ANIM_DICT_LOADED']={0xD031A9162D01088C,'b','s'},
+ ['STREAMING.REQUEST_ANIM_DICT']={0xD3BD40951412FEF6,'0','s'},
+ ['STREAMING.REMOVE_ANIM_DICT']={0xF66A602F829E2A06,'0','s'},
+ ['STREAMING.HAS_ANIM_SET_LOADED']={0xC4EA073D86FB29B0,'b','s'},
+ ['STREAMING.REQUEST_ANIM_SET']={0x6EA47DAE7FAD0EED,'0','s'},
+ ['STREAMING.REMOVE_ANIM_SET']={0x16350528F93024B3,'0','s'},
+ ['STREAMING.HAS_MODEL_LOADED']={0x98A4EB5D89A0C952,'b','h'},
+ ['STREAMING.IS_MODEL_A_VEHICLE']={0x19AAC8F07BFEC53E,'b','h'},
+ ['STREAMING.IS_MODEL_IN_CDIMAGE']={0x35B9E0803292B641,'b','h'},
+ ['STREAMING.IS_MODEL_VALID']={0xC0296A2EDF545E92,'b','h'},
+ ['STREAMING.REQUEST_MODEL']={0x963D27A58DF860AC,'0','h'},
+ ['STREAMING.SET_MODEL_AS_NO_LONGER_NEEDED']={0xE532F5D78798DAAB,'0','h'},
+ ['VEHICLE.GET_PED_IN_VEHICLE_SEAT']={0xBB40DD2270B65366,'i','iib'},
+ ['VEHICLE.CREATE_VEHICLE']={0xAF35D0D2583051B0,'i','hffffbbb'},
+ ['VEHICLE.SET_VEHICLE_ON_GROUND_PROPERLY']={0x49733E92263139D1,'b','if'},
+ ['VEHICLE.SET_VEHICLE_MOD_KIT']={0x1F2AA07F00B3217A,'0','ii'},
+ ['VEHICLE.GET_NUM_VEHICLE_MODS']={0xE38E9162A2500646,'i','ii'},
+ ['VEHICLE.GET_VEHICLE_MOD']={0x772960298DA26FDB,'i','ii'},
+ ['VEHICLE.SET_VEHICLE_MOD']={0x6AF0636DDEDCB6DD,'0','iiib'},
+ ['VEHICLE.TOGGLE_VEHICLE_MOD']={0x2A1F4F37F95BAD08,'0','iib'},
+ ['VEHICLE.IS_TOGGLE_MOD_ON']={0x84B233A8C8FC8AE7,'b','ii'},
+ ['VEHICLE.SET_VEHICLE_CUSTOM_PRIMARY_COLOUR']={0x7141766F91D15BEA,'0','iiii'},
+ ['VEHICLE.SET_VEHICLE_CUSTOM_SECONDARY_COLOUR']={0x36CED73BFED89754,'0','iiii'},
+ ['VEHICLE.CLEAR_VEHICLE_CUSTOM_PRIMARY_COLOUR']={0x55E1D2758F34E437,'0','i'},
+ ['VEHICLE.CLEAR_VEHICLE_CUSTOM_SECONDARY_COLOUR']={0x5FFBDEEC3E8E2009,'0','i'},
+ ['VEHICLE.SET_VEHICLE_WINDOW_TINT']={0x57C51E6BAD752696,'0','ii'},
+ ['VEHICLE.GET_VEHICLE_WINDOW_TINT']={0x0EE21293DAD47C95,'i','i'},
+ ['VEHICLE.SET_VEHICLE_WHEEL_TYPE']={0x487EB21CC7295BA1,'0','ii'},
+ ['VEHICLE.GET_VEHICLE_WHEEL_TYPE']={0xB3ED1BFB4BE636DC,'i','i'},
+ ['VEHICLE.SET_VEHICLE_EXTRA_COLOURS']={0x2036F561ADD12E33,'0','iii'},
+ ['VEHICLE.SET_VEHICLE_XENON_LIGHT_COLOR_INDEX']={0xE41033B25D003A07,'0','ii'},
+ ['NETWORK.NETWORK_GET_NUM_CONNECTED_PLAYERS']={0xA4A79DD2D9600654,'i',''},
+ ['NETWORK.NETWORK_IS_ACTIVITY_SESSION']={0x05095437424397FA,'b',''},
+ ['NETWORK.NETWORK_IS_IN_TRANSITION']={0x68049AEFF83D8F0A,'b',''},
+ ['NETWORK.NETWORK_GET_ENTITY_IS_NETWORKED']={0xC7827959479DCC78,'b','i'},
+ ['NETWORK.NETWORK_IS_SESSION_STARTED']={0x9DE624D2FC4B603F,'b',''},
+ ['VEHICLE.SET_VEHICLE_NEON_LIGHTS_COLOR']={0x8E0A582209A62695,'0','iiii'},
+ ['VEHICLE.SET_VEHICLE_NEON_LIGHT_ENABLED']={0x2AA720E4287BF269,'0','iib'},
+ ['VEHICLE.IS_VEHICLE_NEON_LIGHT_ENABLED']={0x8C4B92553E4766A5,'b','ii'},
+ ['NETWORK.HAS_CONTROL_OF_ENTITY']={0x01BF60A500E28887,'b','i'},
+ ['NETWORK.IS_SESSION_STARTED']={0x9DE624D2FC4B603F,'b',''},
+ ['g_os.time_ms']={nil,'i',''},
+}
+local types={i='int',h='int',b='bool',f='float',s='string',v='vec3',['0']='void'}
+local function raw(d,...)
+ local g=g_native
+ assert(d[1] and g and type(g.start)=='function','Native transport unavailable')
+ local result=assert(g['call_'..types[d[2]]],'Native result transport unavailable')
+ local values,pushes={},{}
+ for i=1,#d[3] do
+  local t=d[3]:sub(i,i); local v=select(i,...)
+  if t=='i' or t=='h' then
+   v=assert(math.tointeger(v),'Expected integer')
+   if t=='h' and v>=0x80000000 and v<=0xffffffff then v=v-0x100000000 end
+   assert(v>=-0x80000000 and v<=0x7fffffff,'Integer out of range')
+  elseif t=='b' then assert(type(v)=='boolean','Expected boolean')
+  elseif t=='f' then assert(type(v)=='number' and v==v and math.abs(v)<math.huge,'Expected finite float'); v=v+0.0
+  elseif t=='s' then assert(type(v)=='string' and not v:find('\0',1,true),'Expected string') end
+  values[i]=v; pushes[i]=assert(g['push_'..types[t]],'Native argument transport unavailable')
+ end
+ g.start(); for i,f in ipairs(pushes) do f(values[i]) end; return result(d[1])
+end
+function M.call(ns,k,...)
+ local key=ns..'.'..k; local d=assert(defs[key],'Unsupported Player/Vehicle native: '..key)
+ assert(select('#',...)==#d[3],key..': expected '..#d[3]..' arguments')
+ local scope=_G[ns]; local f=scope and scope[k]
+ local registry_first = ns=='WEAPON' or (ns=='PLAYER' and k~='PLAYER_PED_ID' and k~='SET_PLAYER_MODEL') or (ns=='ENTITY' and k=='SET_ENTITY_HEALTH')
+ if registry_first and g_native and type(g_native.start)=='function' and Registry.has(key) then return Registry.call(key,...) end
+ if key=='ENTITY.SET_ENTITY_COORDS_NO_OFFSET' and g_native and type(g_native.start)=='function' then return Registry.call(key,...) end
+ if key=='VEHICLE.GET_PED_IN_VEHICLE_SEAT' or key=='VEHICLE.IS_VEHICLE_SEAT_FREE' then
+  if g_native and type(g_native.start)=='function' and Registry.has(key) then return Registry.call(key,...) end
+  if type(f)=='function' then return f(...) end
+ end
+  
+ if key=='ENTITY.IS_ENTITY_DEAD' and g_native and type(g_native.start)=='function' and type(g_native.push_int)=='function' and type(g_native.push_bool)=='function' and type(g_native.call_bool)=='function' then return Registry.call(key,...) end
+ if type(f)=='function' then return f(...) end
+ if key=='PED.CLEAR_PED_PROP' then local p,c=...; return raw({0x0943E5B8E078E76E,'0','iii'},p,c,1) end
+ if key=='PED.GET_PED_PROP_INDEX' then local p,c=...; return raw({0x898CC20EA75BACD8,'i','iii'},p,c,1) end
+ if key=='PED.SET_PED_PROP_INDEX' then local p,c,draw,t,attach=...; return raw({0x93376B65A266EB5F,'0','iiiibi'},p,c,draw,t,attach,1) end
+ assert(d[1],'Unavailable native: '..key)
+ local r=Registry.describe(key)
+ if r and not r.reason and #r.args==#d[3] and r.hash==d[1] then return Registry.call(key,...) end
+ return raw(d,...)
+end
+function M.read(ns,k,...) local ok,v=pcall(M.call,ns,k,...); if ok then return v end end
+function M.contract(ns,k) local d=defs[ns..'.'..k]; return d and #d[3] end
+return M
