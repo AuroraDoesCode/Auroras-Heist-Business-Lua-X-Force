@@ -1,3 +1,2 @@
 AURORA_UI_CONFIG_V1
 open_key=118.000000
-page=7.000000

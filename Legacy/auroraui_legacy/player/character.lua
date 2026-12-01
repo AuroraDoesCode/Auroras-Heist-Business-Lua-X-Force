@@ -1,0 +1,40 @@
+-- AuroraUI Legacy | independent module; receives a private runtime context.
+return function(_ENV)
+-- Character drafts: no changes until explicit Apply; bound to ped and model.
+function character()
+    local p=ped(); local m=signed(ENTITY.GET_ENTITY_MODEL(p)); assert(m==signed(g_util.joaat('mp_m_freemode_01')) or m==signed(g_util.joaat('mp_f_freemode_01')),'Freemode character required')
+    local d=P.character; if not d or d.ped~=p or d.model~=m then d={ped=p,model=m,shape1=0,shape2=21,skin1=0,skin2=21,shapeMix=50,skinMix=50,hair=0,highlight=0,eyes=clamp(read(PED.GET_PED_EYE_COLOR,p) or 0,0,31),features={},overlays={}}; P.character=d end; return d
+end
+function valid(d) assert(character()==d,'Character changed; reopen editor'); return d.ped end
+function draft(label,d,k,lo,hi,fmt) return control(label,d[k] or 0,lo,hi,function(v) d[k]=v end,fmt) end
+function call(n,...) assert(type(PED[n])=='function',n..' unavailable'); assert(PED[n](...)~=false,n..' rejected') end
+function edit(fn) return function() local ok,d=pcall(character); if not ok then return {info('Unavailable','Freemode character required')} end; return fn(d) end end
+function palette(h) local v=read(native,h,'call_int'); return type(v)=='number' and v%1==0 and v>0 and v<=256 and v or nil end
+function P.character_rows()
+    local features={'Nose width','Nose height','Nose length','Nose bridge','Nose tip','Nose twist','Brow height','Brow depth','Cheekbone height','Cheekbone width','Cheek width','Eye opening','Lip thickness','Jaw width','Jaw shape','Chin height','Chin length','Chin width','Chin cleft','Neck width'}
+    local overlays={{'Blemishes',0},{'Facial hair',1},{'Eyebrows',1},{'Ageing',0},{'Makeup',2},{'Blush',2},{'Complexion',0},{'Sun damage',0},{'Lipstick',2},{'Moles / freckles',0},{'Chest hair',1},{'Body blemishes',0},{'Additional blemishes',0}}
+    return {child('Model changer',P.model_rows),child('Allow gender change',P.gender),child('Heritage',edit(function(d) local a={info('Values','Staged values, not readback')}; for _,k in ipairs({'shape1','shape2','skin1','skin2'}) do a[#a+1]=draft(k,d,k,0,45) end; for _,k in ipairs({'shapeMix','skinMix'}) do a[#a+1]=draft(k,d,k,0,100) end; a[#a+1]=safe_action('Apply heritage',function() call('SET_PED_HEAD_BLEND_DATA',valid(d),d.shape1,d.shape2,0,d.skin1,d.skin2,0,d.shapeMix/100,d.skinMix/100,0.0,false) end); return a end)),child('Facial features',edit(function(d) local a={}; for i,n in ipairs(features) do local k=i-1; a[#a+1]=child(n,function() return {draft('Amount',d.features,k,-100,100,function(v) return string.format('%.2f',v/100) end),safe_action('Apply '..n,function() call('SET_PED_FACE_FEATURE',valid(d),k,(d.features[k] or 0)/100) end)} end) end; return a end)),child('Hair & eyes',edit(function(d) local a={draft('Eye colour',d,'eyes',0,31),safe_action('Apply eye colour',function() call('SET_PED_EYE_COLOR',valid(d),d.eyes) end)}; local n=palette(0xE5C0CF872C2AD150); if n then d.hair=clamp(d.hair,0,n-1); d.highlight=clamp(d.highlight,0,n-1); a[#a+1]=draft('Hair colour',d,'hair',0,n-1); a[#a+1]=draft('Highlights',d,'highlight',0,n-1); a[#a+1]=safe_action('Apply hair colours',function() call('SET_PED_HAIR_COLOR',valid(d),d.hair,d.highlight) end) else a[#a+1]=info('Hair colours','Palette query unavailable') end; return a end)),child('Makeup & overlays',edit(function(d) local a={}; for i,o in ipairs(overlays) do local k=i-1; a[#a+1]=child(o[1],function() local p=valid(d); local n=read(native,0xCF1CE768BB43480E,'call_int',k); if type(n)~='number' or n<1 or n>255 or n%1~=0 then return {info('Unavailable','Overlay count unavailable')} end; local v=d.overlays[k]; if not v then local idx=read(PED.GET_PED_HEAD_OVERLAY_VALUE,p,k); v={index=type(idx)=='number' and idx>=0 and idx<n and idx or -1,opacity=100,colour=0,secondary=0}; d.overlays[k]=v end; local rows={draft('Style',v,'index',-1,n-1,function(x) return x==-1 and 'None' or tostring(x) end),draft('Opacity',v,'opacity',0,100),safe_action('Apply overlay',function() call('SET_PED_HEAD_OVERLAY',valid(d),k,v.index==-1 and 255 or v.index,v.opacity/100) end)}; local count=o[2]>0 and palette(o[2]==1 and 0xE5C0CF872C2AD150 or 0xD1F7CA1535D22818); if count then v.colour=clamp(v.colour,0,count-1); v.secondary=clamp(v.secondary,0,count-1); rows[#rows+1]=draft('Colour',v,'colour',0,count-1); rows[#rows+1]=draft('Secondary colour',v,'secondary',0,count-1); rows[#rows+1]=safe_action('Apply overlay colours',function() assert(v.index>=0,'Select overlay first'); call('SET_PED_HEAD_OVERLAY_COLOR',valid(d),k,o[2],v.colour,v.secondary) end) end; return rows end) end; return a end)),safe_action('Reset staged values',function() P.character=nil; notice('Draft reset; character unchanged') end)}
+end
+function P.outfits()
+    local p=ped(); local model=assert(math.tointeger(ENTITY.GET_ENTITY_MODEL(p)))&0xffffffff
+    if not io or type(io.open)~='function' then return outfits() end
+    local function same() assert(p==ped() and (ENTITY.GET_ENTITY_MODEL(p)&0xffffffff)==model,'Character changed') end
+    local a={info('Storage','Persistent; model-specific')}
+    for i=1,10 do local path=string.format('Aurora_Legacy_outfit_%u_%d.txt',model,i)
+        a[#a+1]=child('Outfit '..i,function()
+            return {safe_action('Save current outfit',function() same(); local lines={'AURORA_LEGACY_OUTFIT_1 '..model}; for n=0,11 do local c=clothing_read(p,n,false); if c.n>0 then lines[#lines+1]=string.format('C %d %d %d %d',n,c.d,c.t,c.pal) end end; for _,v in ipairs(props) do local n=v[1]; local c=clothing_read(p,n,true); if c.n>0 then lines[#lines+1]=string.format('P %d %d %d %d',n,c.d,c.t,c.pal) end end; assert(#lines>1,'No readable outfit'); local f=assert(io.open(path,'w')); local ok,e=f:write(table.concat(lines,'\n')..'\n'); f:close(); assert(ok,e); notice('Outfit saved') end),safe_action('Load outfit',function() same(); local f=assert(io.open(path,'r'),'Outfit not saved'); local raw=f:read(8193); f:close(); assert(raw and #raw<=8192,'Invalid outfit'); local h,b=raw:match('^([^\n]+)\n(.*)$'); assert(h=='AURORA_LEGACY_OUTFIT_1 '..model,'Model mismatch'); local seen,items={},{}; for line in b:gmatch('[^\r\n]+') do local k,n,d,t,pal=line:match('^([CP]) (%d+) (%-?%d+) (%d+) (%d+)$'); assert(k,'Invalid outfit record'); n,d,t,pal=tonumber(n),tonumber(d),tonumber(t),tonumber(pal); assert((k=='C' and n<=11 or k=='P' and ({[0]=true,[1]=true,[2]=true,[6]=true,[7]=true})[n]) and not seen[k..n],'Invalid slot'); seen[k..n]=true; clothing_apply(p,n,k=='P',d,t,pal,true); items[#items+1]={n,k=='P',d,t,pal} end; assert(#items>0,'Empty outfit'); same(); for _,v in ipairs(items) do clothing_apply(p,table.unpack(v)) end; notice('Outfit applied') end)}
+        end)
+    end; return a
+end
+function P.model_rows()
+    local a=model_rows(); local path='Aurora_Legacy_saved_model.txt'
+    a[#a+1]=safe_action('Save current model',function() local m=assert(math.tointeger(ENTITY.GET_ENTITY_MODEL(ped())))&0xffffffff; local f=assert(io.open(path,'w')); local ok,e=f:write('AURORA_LEGACY_MODEL_1 '..m..'\n'); f:close(); assert(ok,e); notice('Model saved') end)
+    a[#a+1]=safe_action('Load saved model',function() local f=assert(io.open(path,'r'),'Model not saved'); local raw=f:read(128); f:close(); local m=math.tointeger(tonumber(raw and raw:match('^AURORA_LEGACY_MODEL_1 (%d+)\n$') or '')); assert(m and m>0 and m<=0xffffffff,'Invalid model file'); local h=signed(m); assert(yes(STREAMING.IS_MODEL_VALID(h)) and yes(STREAMING.IS_MODEL_A_PED(h)),'Model unavailable'); stop_basic(); stop_animation(); reset_walk(); queue('model',{'Saved model',tostring(m)},h) end)
+    a[#a+1]=safe_action('Cancel model loading',cancel_pending); return a
+end
+function P.gender()
+    local n=peek('ALLOW_GENDER_CHANGE'); local a={info('Saved permission flag',n),info('Scope','Permission only; change appearance through game')}
+    if n==0 or n==52 then a[#a+1]=toggle_row('Allow gender change',n==52,function(on) local c=ready(); local v=get('ALLOW_GENDER_CHANGE',c); assert(v==0 or v==52,'Unexpected flag; no change'); apply('Gender change permission',nil,{{'ALLOW_GENDER_CHANGE',on and 52 or 0}}) end) end
+    return a
+end
+end
