@@ -28,10 +28,14 @@ function M.new(kind,capacity)
   for slot=0,4 do if types[stat('FACTORYSLOT'..slot)]==kind then return slot end end
   error('MC business not owned')
  end
- local function snapshot()
+ local function owned_slot()
   local char=M.ready()
+  local slot=resolve(); assert(stat('FACTORYSETUP'..slot)==1,'Factory not set up (slot '..slot..')')
+  return slot,char
+ end
+ local function snapshot()
+  local slot,char=owned_slot()
   if kind==6 then assert(A.threads('fm_content_acid_lab_source')==0 and A.threads('fm_content_acid_lab_sell')==0,'Wait until the Acid Lab mission ends') end
-  local slot=resolve(); assert(stat('FACTORYSETUP'..slot)==1,'Factory not set up')
   local stock,supplies=stat('PRODTOTALFORFACTORY'..slot),stat('MATTOTALFORFACTORY'..slot)
   assert(stock>=0 and supplies>=0 and supplies<=100,
    string.format('%s (slot %d): stock=%d, supplies=%d; invalid factory values',names[kind] or 'Factory',slot,stock,supplies))
@@ -54,16 +58,24 @@ function M.new(kind,capacity)
  end
   
  function F.identity()
-  local slot,_,_,char=snapshot()
+  local slot,char=owned_slot()
   local property=kind==5 and stat('PROP_FAC_SLOT5') or kind==6 and stat('XM22_LAB_OWNED') or stat('FACTORYSLOT'..slot)
   local pid=assert(math.tointeger(PLAYER.PLAYER_ID()),'Player unavailable');assert(pid>=0 and pid<32,'Player unavailable')
   return {char=char,slot=slot,property=property,pid=pid}
  end
- function F.auto_step(action,threshold,identity)
+ local function verified_snapshot(identity)
   local slot,stock,supplies,char=snapshot()
   local property=kind==5 and stat('PROP_FAC_SLOT5') or kind==6 and stat('XM22_LAB_OWNED') or stat('FACTORYSLOT'..slot)
   local pid=assert(math.tointeger(PLAYER.PLAYER_ID()),'Player unavailable')
   assert(identity and char==identity.char and slot==identity.slot and property==identity.property and pid==identity.pid,'Character or factory changed')
+  return slot,stock,supplies,pid
+ end
+ function F.bar_snapshot(identity)
+  local slot,stock,supplies,pid=verified_snapshot(identity)
+  return stock,supplies,capacity
+ end
+ function F.auto_step(action,threshold,identity)
+  local slot,stock,supplies,pid=verified_snapshot(identity)
   if stock>=capacity then return 'Stock full' end
   if action=='supply' then
    if supplies>threshold then return 'Above resupply threshold' end

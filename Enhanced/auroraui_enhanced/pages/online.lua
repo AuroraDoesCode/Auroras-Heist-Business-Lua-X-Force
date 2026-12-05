@@ -1,4 +1,5 @@
  
+local TextFit=require('auroraui_enhanced.ui_text_fit')
 local Online=require('auroraui_enhanced.online.runtime')
 return function(S,ui,helpers)
  local C,panel,button,label,dropdown=ui.C,ui.panel,ui.button,ui.label,ui.dropdown
@@ -10,7 +11,8 @@ return function(S,ui,helpers)
  local timer_groups={'All'}; local seen={}; for _,v in ipairs(Online.timers) do if not seen[v.group] then seen[v.group]=true; timer_groups[#timer_groups+1]=v.group end end
  local function fmt(v) return v==nil and 'Unavailable' or type(v)=='boolean' and (v and 'Yes' or 'No') or tostring(v) end
  local function field(px,py,pw,key,value) label(px,py,key,15,C.muted,false,pw*.54); label(px+pw*.55,py,fmt(value),17,C.white,false,pw*.45) end
- local function actions_status(px,py,pw) label(px,py,'Latest result',15,C.muted,false,pw); label(px,py+28,rt.status,16,C.white,false,pw) end
+ local function wrapped(px,py,pw,value,size,color,maxlines) for i,line in ipairs(TextFit.wrap(value,size,pw,0)) do if i>maxlines then break end; label(px,py+(i-1)*21,line,size,color,false,pw) end end
+ local function actions_status(px,py,pw) label(px,py,'Latest result',15,C.muted,false,pw); wrapped(px,py+28,pw,rt.status,16,C.white,5) end
  local function choose_tab(k) tab=k; confirmed=nil; S.popup=nil; S.scroll=0 end
  local function goto_heist()
   S.heist_confirm=nil; S.scroll=0; ui.change_page(6)
@@ -39,12 +41,16 @@ return function(S,ui,helpers)
    if not last_refresh or now<last_refresh or now-last_refresh>=2 then
     rt.refresh(); last_refresh=now
    end
-   panel(x,top,left,400,'Session status',function(px,py,pw)
+   panel(x,top,left,478,'Session status',function(px,py,pw)
     field(px,py+16,pw,'Online session',rt.session.online); field(px,py+52,pw,'In transition',rt.session.transition); field(px,py+88,pw,'Activity session',rt.session.activity); field(px,py+124,pw,'Character slot',rt.session.slot); field(px,py+160,pw,'Connected players',rt.session.players)
     button('online:refresh',px,py+193,pw,36,'Refresh session',function() rt.refresh(); last_refresh=refresh_clock(); ui.note('Session snapshot refreshed') end,true)
-    label(px,py+259,'Automatic refresh while this page is open.',15,C.dim,false,pw)
+    ui.toggle('online:player_magnet',px,py+239,pw,'Lobby Magnet',function() return rt.magnet.enabled end,rt.magnet.set)
+    wrapped(px,py+283,pw,rt.magnet.status,15,rt.magnet.enabled and C.white or C.muted,3)
+    local d=rt.magnet.diagnostics or {};label(px,py+350,'Host: '..fmt(d.host)..' | Visible: '..fmt(d.visible),14,C.dim,false,pw)
+    label(px,py+373,'Free public slots: '..fmt(d.group0)..' | Group 4: '..fmt(d.group4),14,C.dim,false,pw)
+    label(px,py+396,'Visibility only; does not guarantee joins.',14,C.dim,false,pw)
    end)
-   panel(rx,top,right,400,'Quick actions & restoration',function(px,py,pw)
+   panel(rx,top,right,478,'Quick actions & restoration',function(px,py,pw)
     button('online:heist',px,py,pw,34,'Open heist manager',goto_heist)
     button('online:business',px,py+42,pw,34,'Open business manager',function() ui.change_page(4) end)
     button('online:casino',px,py+84,pw,34,'Open casino',function() ui.change_page(7) end)
@@ -113,10 +119,10 @@ return function(S,ui,helpers)
     label(px,py+61,v and fmt(v.value) or '--',30,C.white,false,pw)
     label(px,py+102,v and ('Type: '..v.kind) or 'Select a statistic and read it.',15,C.muted,false,pw)
     actions_status(px,py+170,pw)
-    label(px,py+260,'Raw values; time and units are not assumed.',15,C.dim,false,pw)
+    label(px,py+315,'Raw values; time and units are not assumed.',15,C.dim,false,pw)
    end)
   end
-  return 448
+  return tab==1 and 526 or 448
  end
  return render,rt
 end

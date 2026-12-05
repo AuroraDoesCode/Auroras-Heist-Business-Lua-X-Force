@@ -1,4 +1,4 @@
--- Model identifiers from Samurai's Scripts (SAMURAI/xesdoog & contributors), GPL-3.0-or-later. See SSV2_LICENSE.txt.
+ 
 return {
  "a_c_boar",
  "a_c_boar_02",

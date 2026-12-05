@@ -4,7 +4,7 @@ local A=require('auroraui_enhanced.heists.runtime_api')
 local visual={global_read=A.global_read}
 local function read(fn,...) if type(fn)=='function' then local ok,v=pcall(fn,...); if ok then return v end end end
 local function number(v) return type(v)=='number' and v==v and math.abs(v)<math.huge end
-local function log(_) end
+local function log(message) require('auroraui_enhanced.mission_trace').detail('BUSINESS REPORT',message) end
 local property_types = {3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0}
 local capacities = {16,16,16,16,16,111,42,111,16,42,42,42,42,42,42,111,111,111,111,111,42,111}
 local function stat_reader()

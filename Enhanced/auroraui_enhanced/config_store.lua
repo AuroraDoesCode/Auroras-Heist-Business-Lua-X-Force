@@ -1,7 +1,7 @@
 local M={}
 local schema={
  appearance={quality={2,1,2,true},theme={1,1,6,true},sprites={true},animations={true},show_banner={true},notifications={true},hide_game_hud={true}},
- preferences={page={1,1,12,true},open_key={0x76,0x75,0x78,true}},
+ preferences={page={1,1,13,true},open_key={0x76,0x75,0x78,true}},
  window={dx={0,-1,1},dy={0,-1,1},size={2,1,3,true}}
 }
 local function validate(v,rule)

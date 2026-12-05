@@ -1,1 +1,1 @@
-return {title='Cayo Planning',sections={{title='Equipment & Transport',fields={1,2}}}}
+return {title='Cayo Planning Options',sections={{title='Equipment & Transport',fields={1,2}},{title='Difficulty & Approach',fields={4,5}},{title='Compound Loot',fields={6,7}},{title='Island Loot',fields={8,9}},{title='Paintings',fields={10}}}}

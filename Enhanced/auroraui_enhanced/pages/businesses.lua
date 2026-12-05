@@ -4,6 +4,7 @@ local Auto=require('auroraui_enhanced.businesses.automation')
 local Cargo=require('auroraui_enhanced.businesses.cargo')
 local Sales=require('auroraui_enhanced.businesses.sales')
 local Coverage=require('auroraui_enhanced.businesses.sale_coverage.init')
+local Heat=require('auroraui_enhanced.businesses.heat')
 local Safes=require('auroraui_enhanced.businesses.safes')
 local Terminal=require('auroraui_enhanced.businesses.terminal')
 local mods={}
@@ -18,8 +19,9 @@ return function(S,ui,prefs)
   S.business_report_revision=(S.business_report_revision or 0)+1
  end
  local category,selected,tab,hub_index=1,nil,1,1
+ local group_errors={}
  local previous_page
- local sale_index=1; local sale_names={"Biker","Bunker","CEO","Hangar","Nightclub","Acid Lab"};local sale_scripts={"gb_biker_contraband_sell","gb_gunrunning","gb_contraband_sell","gb_smuggler","business_battles_sell","fm_content_acid_lab_sell"}
+ local sale_index=1; local sale_names={"Biker","Bunker","CEO","Hangar","Nightclub","Acid Lab","Vehicle Cargo"};local sale_scripts={"gb_biker_contraband_sell","gb_gunrunning","gb_contraband_sell","gb_smuggler","business_battles_sell","fm_content_acid_lab_sell","gb_vehicle_export"}
  local diagnostic=nil
  local club_baseline,club_compare,club_status=nil,nil,"No baseline captured"
  local coverage_mode=false;local coverage_index=1;local variant_index=1;local sampled=nil;local coverage_rows=Coverage.list();local coverage_names={}
@@ -68,18 +70,20 @@ return function(S,ui,prefs)
   if valid and v>0 then ui.rounded(px,py+25,pw*math.min(v/max,1),8,4,col) end
  end
  return function(x,y,w)
-  local t=now(); if next_refresh==0 or t and t>=next_refresh then refresh() end
+  local t=now()
   if S.page~=previous_page then previous_page=S.page;category=1;selected=nil;tab=1 end
   if S.route and S.route.group=="business" then category=S.route.index==7 and 6 or math.min(5,S.route.index);coverage_mode=S.route.index==6;selected=nil;tab=1;S.route=nil end
   if S.business_open_cargo then S.business_open_cargo=nil;category=3;selected=nil;tab=1 end
+  if category<=3 and (next_refresh==0 or t and t>=next_refresh) then refresh() end
   local bw=(w-50)/6
   for i,name in ipairs({'Production','Properties','Cargo','Terminal','Sales','Automation'}) do button('business:group:'..i,x+(i-1)*(bw+10),y,bw,35,name,function() category=i; selected=nil;tab=1;ui.note(name..' reports selected') end,category==i) end
   local top=y+46
   if category==6 then
    local left=(w-12)/2;local rx=x+left+12;local right=w-left-12
    local function group_status(kind)local n,total=Auto.group_state(kind);return n..' / '..total..' enabled' end
-   local function group(kind,v)return function() local n,bad=Auto.set_group(kind,v);ui.note(n..' updated | '..bad..' unavailable')end end
-   local function batch(fn,supplies)return function()local n,bad=fn();ui.note(n..' accepted | '..bad..' unavailable / full');if supplies and n>0 then supply_refresh() else refresh() end end end
+   local function explain(errors) group_errors=errors or {};for _,why in ipairs(group_errors) do ui.note(why,'warning',true) end end
+   local function group(kind,v)return function() local n,bad,errors=Auto.set_group(kind,v);explain(errors);ui.note(n..' updated | '..bad..' unavailable')end end
+   local function batch(fn,supplies)return function()local n,bad,errors=fn();explain(errors);ui.note(n..' accepted | '..bad..' unavailable / full');if supplies and n>0 then local t=now();if t then fast_until=t+15000;S.business_report_fast_until=fast_until end;report_changed() end;next_refresh=0 end end
    local function dropdown_interval(id,px,py,pw,title,items,values,get,set)
     label(px,py+9,title,15,C.muted,false,pw);dropdown(id,px,py+20,pw,items,function()for i,v in ipairs(values)do if v==get()then return i end end;return 1 end,function(i)set(values[i])end)
    end
@@ -92,6 +96,7 @@ return function(S,ui,prefs)
     button('business:all:cargo:on',px,py+146,half,32,'Enable all',batch(function()return Cargo.set_group(true)end));button('business:all:cargo:off',px+half+8,py+146,half,32,'Disable all',batch(function()return Cargo.set_group(false)end))
     button('business:all:resupply',px,py+192,pw,32,'Resupply all businesses',batch(Auto.resupply_all,true));button('business:all:fill',px,py+232,pw,32,'Fill all owned warehouses',batch(Cargo.enqueue_all))
     button('business:all:stop',px,py+272,pw,32,'Stop all business automation',run(function()Auto.stop_all();return 'Business automation stopped' end))
+    for i=1,math.min(2,#group_errors) do label(px,py+309+(i-1)*17,group_errors[i],13,C.warn,false,pw) end
    end)
    panel(rx,top,right,400,'Automation preferences',function(px,py,pw)
     dropdown_interval('business:interval:production',px,py,pw,'Production interval',{'5s','10s','15s','30s'},{5000,10000,15000,30000},function()return Auto.interval('production')end,function(v)Auto.set_interval('production',v)end)
@@ -137,7 +142,7 @@ return function(S,ui,prefs)
      if #names>0 then
       dropdown('business:coverage:variant:'..d.id,px,py+22,pw,names,function() return variant_index end,function(i) variant_index=i end)
      else label(px,py+35,'No named configuration catalogue',14,C.muted,false,pw) end
-     button('business:coverage:experimental:'..d.id,px,py+66,pw,34,available and 'Experimental finish selected mission' or 'Completion unavailable',run(function()
+     button('business:coverage:experimental:'..d.id,px,py+66,pw,34,available and (d.id=='vehicle_export' and 'Deliver current export car' or 'Experimental finish selected mission') or 'Completion unavailable',run(function()
       assert(available,Sales.experimental_status(d.id));assert(r.count==1,'Start a single matching sale first')
       local message=Sales.experimental(d.id);sampled=nil;return message
      end),available and r.count==1)
@@ -160,13 +165,22 @@ return function(S,ui,prefs)
    panel(x,top+119,left,350,'Sale tools',function(px,py,pw)
     local ok,status=pcall(Sales.summary);label(px,py+12,ok and status or 'Mission query unavailable',16,C.muted,false,pw)
     if sale_index<=5 then
-     ui.toggle('business:sale:easy',px,py+34,pw,'Easy sell missions',function() return Sales.enabled(n) end,function(v) local good,e=pcall(Sales.set,n,v);ui.note(good and Sales.status(n) or tostring(e)) end)
+     ui.toggle('business:sale:easy',px,py+34,pw,sale_index==4 and 'Prefer Seabreeze (solo)' or 'Easy sell missions',function() return Sales.enabled(n) end,function(v) local good,e=pcall(Sales.set,n,v);ui.note(good and Sales.status(n) or tostring(e)) end)
      label(px,py+80,Sales.status(n),15,C.muted,false,pw)
      button('business:sale:restore',px,py+96,pw,34,'Restore sale weights',run(function() Sales.set(n,false);return Sales.status(n) end))
     end
-    if sale_index==3 then label(px,py+157,'Sale completion disabled: shared flag overwrite.',15,C.warn,false,pw)
-    else button('business:sale:finish',px,py+145,pw,36,sale_index==4 and 'Finish Hangar air sale' or 'Finish active sale',run(function() return Sales.finish(sale_index==4,sale_scripts[sale_index]) end),true) end
-    label(px,py+209,'Requires a matching active mission and host checks.',14,C.muted,false,pw)
+    button('business:sale:finish',px,py+145,pw,36,(ok and status:find('gb_vehicle_export',1,true)) and 'Deliver current export car (auto)' or 'Finish active sale (auto)',run(Sales.finish_auto),true)
+    if sale_index==4 then
+     button('business:sale:seabreeze',px,py+190,pw,36,'Finish Seabreeze (all drops)',run(Sales.finish_seabreeze),true)
+     label(px,py+245,'Air/land auto-detected; land experimental.',14,C.warn,false,pw)
+     label(px,py+268,'Mission history may exclude Seabreeze.',14,C.muted,false,pw)
+    elseif sale_index==3 then
+     label(px,py+209,'Warehouse sale auto-detected; experimental.',14,C.warn,false,pw)
+     label(px,py+232,'Original cargo amount is preserved.',14,C.muted,false,pw)
+    elseif sale_index==7 then
+     label(px,py+209,'Drive your assigned export car first.',14,C.warn,false,pw)
+     label(px,py+232,'Buyer assist; normal game payout required.',14,C.muted,false,pw)
+    else label(px,py+209,'Auto selects mapped sale; Vehicle Cargo uses buyer assist.',14,C.muted,false,pw) end
    end)
    panel(x+left+12,top+119,w-left-12,350,'Source & diagnostics',function(px,py,pw)
     if sale_index==3 then button('business:sale:source',px,py,pw,36,'Finish Special Cargo source',run(Sales.finish_source),true)
@@ -205,7 +219,9 @@ return function(S,ui,prefs)
    button('business:refresh',px+pw-144,py,144,36,'Refresh reports',refresh,true)
   end)
   local yy=top+119
-  panel(x,yy,left,350,'Live status',function(px,py,pw)
+  local has_heat=Heat.supported(d.name)
+  local detail_h=has_heat and 440 or 350
+  panel(x,yy,left,detail_h,'Live status',function(px,py,pw)
    label(px,py+10,d.name,19,C.white,false,pw)
    local at=py+32
    if d.stock~=nil or d.cap~=nil then bar(px,at,pw,'Stock',d.stock,d.cap);at=at+48 end
@@ -218,10 +234,11 @@ return function(S,ui,prefs)
    if d.heat~=nil then fields[#fields+1]={'Heat',pct(d.heat)} end
    if d.income~=nil then fields[#fields+1]={'Income',pct(d.income)} end
    if #fields==0 then fields[1]={'Ownership','Confirmed'} end
-   local room=math.max(0,math.floor((py+280-at)/35)); while #fields>room do table.remove(fields) end
+   local room=math.max(0,math.floor((py+(has_heat and 310 or 280)-at)/35)); while #fields>room do table.remove(fields) end
    rows(px,at,pw,fields)
+   if has_heat then button('business:clear_heat',px,py+332,pw,34,'Remove property heat',run(function() return Heat.clear(d.name) end,true),true) end
   end)
-  panel(rx,yy,right,350,d.name=='Nightclub' and 'Nightclub management' or 'Management & details',function(px,py,pw)
+  panel(rx,yy,right,d.name=='Nightclub' and (tab==1 and 440 or 390) or detail_h,d.name=='Nightclub' and 'Nightclub management' or 'Management & details',function(px,py,pw)
    if d.name=='Nightclub' then
     local fourth=(pw-24)/4
     button('business:clubinfo',px,py,fourth,32,'Management',function() tab=1 end,tab==1)
@@ -263,15 +280,11 @@ return function(S,ui,prefs)
     else
      rows(px,py+42,pw,{{'Popularity',d.popularity and pct(d.popularity/10) or '--'},{'Safe balance',money(d.safe)},{'Base warehouse value',money(d.value)},{'Stock sync',d.stock_mismatch and 'Mismatch' or (d.live~=nil and d.stock~=nil and 'Equal' or 'Unavailable')}})
      button('business:popularity',px,py+185,pw,32,'Set max popularity',run(m.popularity),true)
-     button('business:clubsafe',px,py+223,(pw-8)/2,32,'Fill safe',run(function() return Safes.fill(d.name) end))
-     if type(Safes.claim_nightclub)=='function' and type(Safes.claim_status)=='function' then
-      button('business:clubclaim',px+(pw+8)/2,py+223,(pw-8)/2,32,'Claim safe',run(Safes.claim_nightclub))
-      local ok,status=pcall(Safes.claim_status)
-      label(px,py+275,ok and tostring(status) or 'Claim status unavailable',14,C.muted,false,pw)
-     else
-      label(px+(pw+8)/2,py+239,'Claim unavailable',15,C.muted,false,(pw-8)/2)
-      label(px,py+275,'Collect cash using the in-game safe.',14,C.muted,false,pw)
-     end
+     button('business:clubsafe',px,py+223,(pw-8)/2,32,Safes.nightclub_filling() and 'Cancel fill' or 'Fill safe',run(function() if Safes.nightclub_filling() then return Safes.cancel_nightclub_fill() end;return Safes.fill(d.name) end))
+     button('business:clubclaim',px+(pw+8)/2,py+223,(pw-8)/2,32,'Collect safe',run(Safes.claim_nightclub))
+     button('business:clubrepair',px,py+263,pw,32,'Repair empty safe ($1 cycle)',run(Safes.repair_nightclub))
+     ui.toggle('business:clubafk',px,py+301,pw,'AFK safe loop',Safes.nightclub_afk_enabled,function(v) run(function() return Safes.set_nightclub_afk(v) end)() end)
+     label(px,py+353,Safes.claim_status(),14,C.muted,false,pw)
     end
    elseif m then
     local half=(pw-8)/2
@@ -280,8 +293,8 @@ return function(S,ui,prefs)
     if tab==1 then
      rows(px,py+40,pw,{{'Factory slot',value(d.slot)},{'Equipment installed',yes(d.equipment)},{d.name=='Acid Lab' and 'Fooligan jobs' or 'Staff installed',d.name=='Acid Lab' and (value(d.jobs)..' / '..value(d.required)) or yes(d.staff)}})
      button('business:supply',px,py+151,pw,34,'Request supplies',run(m.supply,true),true)
-     button('business:produce',px,py+191,pw,34,'Accelerate production',run(m.produce))
-     label(px,py+253,Auto.count()..' active factory jobs | Manual actions remain available',14,C.muted,false,pw)
+     button('business:produce',px,py+191,pw,34,'Accelerate production (+1 bar)',run(function() return Auto.produce_bar(d.name) end,true))
+     label(px,py+253,Auto.bar_status(d.name),14,C.muted,false,pw)
     else
      local function setjob(kind,v)
       local ok,e=pcall(Auto.set,d.name,kind,v)
@@ -320,7 +333,7 @@ return function(S,ui,prefs)
       label(px,at+12,'Cargo type selector unavailable; check module version.',14,C.warn,false,pw)
      end
      local half=(pw-8)/2
-     if d.stock and d.cap and d.stock<d.cap then button('business:cargo:fill',px,at+42,half,34,'Request restock',run(function() return Cargo.enqueue(slot) end),true)
+     if d.stock and d.cap and d.stock<d.cap then button('business:cargo:fill',px,at+42,half,34,slot==5 and 'Request cargo' or 'Request restock',run(function() return Cargo.enqueue(slot) end),true)
      else label(px,at+59,'Storage full',16,C.green,false,half) end
      button('business:cargo:cancel',px+half+8,at+42,half,34,'Cancel request',function() Cargo.cancel(slot);ui.note(Cargo.status(slot)) end)
      if type(Cargo.enabled)=='function' and type(Cargo.set_auto)=='function' then
@@ -330,12 +343,18 @@ return function(S,ui,prefs)
      end
      label(px,at+127,Cargo.status(slot),15,C.muted,false,pw)
     elseif Safes.supported(d.name) then
-     button('business:safe:fill',px,at,pw,34,'Fill property safe',run(function() return Safes.fill(d.name) end),true)
-     ui.toggle('business:safe:auto',px,at+40,pw,'Auto fill empty safe',function() return Safes.enabled(d.name) end,function(v) local ok,e=pcall(Safes.set,d.name,v);ui.note(ok and Safes.status(d.name) or tostring(e)) end)
+     if d.name=='Arcade' then
+      button('business:safe:fill',px,at,pw,34,Safes.arcade_filling() and 'Cancel full safe request' or 'Fill Arcade safe (income cycles)',run(function() if Safes.arcade_filling() then return Safes.cancel_arcade_fill() end;return Safes.fill_arcade() end),true)
+     elseif d.name=='Bail Office' then
+      button('business:safe:fill',px,at,pw,34,Safes.bail_filling() and 'Cancel full safe request' or 'Fill Bail safe (income cycles)',run(function() if Safes.bail_filling() then return Safes.cancel_bail_fill() end;return Safes.fill_bail() end),true)
+     elseif Safes.income_safe(d.name) then
+      button('business:safe:fill',px,at,pw,34,Safes.income_filling(d.name) and 'Cancel full safe request' or 'Fill property safe (income cycles)',run(function() if Safes.income_filling(d.name) then return Safes.cancel_income_fill(d.name) end;return Safes.fill(d.name) end),true)
+     else button('business:safe:fill',px,at,pw,34,d.name=='MC Clubhouse' and 'Fill Clubhouse bar earnings' or 'Fill property safe',run(function() return Safes.fill(d.name) end),true) end
+     ui.toggle('business:safe:auto',px,at+40,pw,'Auto keep safe full',function() return Safes.enabled(d.name) end,function(v) local ok,e=pcall(Safes.set,d.name,v);ui.note(ok and Safes.status(d.name) or tostring(e)) end)
      if at+95<=py+282 then label(px,at+95,Safes.status(d.name),14,C.muted,false,pw) end
     else label(px,py+259,'Read-only report; additional actions pending.',15,C.muted,false,pw) end
    end
   end)
-  return 516
+  return d.name=='Nightclub' and (tab==1 and 606 or 556) or (has_heat and 606 or 516)
  end
 end

@@ -1,4 +1,5 @@
  
+ 
 return function(S, helpers, ui)
 local panel,dropdown,button,label,toggle=ui.panel,ui.dropdown,ui.button,ui.label,ui.toggle
 local stepper,hit,active,fill,circle,rounded=ui.stepper,ui.hit,ui.active,ui.fill,ui.circle_sprite,ui.rounded
@@ -33,6 +34,7 @@ local function category(n)
 end
 local function select_field(h,f,v)
  h.field_values[f.key]=v
+ if h.mark_planning_edit then h.mark_planning_edit(f.key) end
  h.last=f.title..': '..tostring(f.items[v])..' (selected)'
 end
 local function runtime_fields(h)
@@ -57,10 +59,16 @@ return function(x,y,w)
   end
  end
  local function caption_for(k)
-  if (h.refresh_mission and (k=='Mission Diagnostics' or k=='Refresh Status')) or (h.live_actions and h.live_actions[k]) then return k end
+  if (h.refresh_mission and (k=='Mission Diagnostics' or k=='Refresh Status')) or (h.live_actions and h.live_actions[k]) then return k..((h.experimental_actions and h.experimental_actions[k]) and ' (exp.)' or '') end
   return k..' (preview)'
  end
+ local redundant={ [h.prep]=true,[h.reset]=true }
+ if h.id=='kortz' then redundant['Apply target and difficulty']=true end
+ if h.id=='auto_shop' then for _,n in ipairs({'Apply Auto Shop payout','Inspect Auto Shop payouts','Stop payout hold and restore'}) do redundant[n]=true end end
+ if h.id=='cayo' then redundant['Instant Finish ($2m target)']=true end
+ local planning_actions={}; for _,n in ipairs(h.planning_actions or {}) do if not redundant[n] then planning_actions[#planning_actions+1]=n end end
  local tab=tabs[h.id] or 'planning'
+ if tab=='options' and #planning_actions==0 then tab='planning' end
  if tab=='split' and not h.has_cuts then tab='planning' end
  local gap=12; local half=(w-gap)/2
  local function field(f,px,py,pw)
@@ -71,31 +79,32 @@ return function(x,y,w)
   if h.live or h.connected then
    local ok=h.run(h.reset_planning); if not ok then return end
   else h.preview('Reset local planning selections') end
-  if not h.reset:lower():find('inspect',1,true) and not h.reset:lower():find('catalogue',1,true) and h.id~='cluck' and not h.id:match('^doomsday_') then h.choice=1; for _,f in ipairs(h.fields) do h.field_values[f.key]=h.field_defaults[f.key] or 1 end end
+  if not h.reset:lower():find('inspect',1,true) and not h.reset:lower():find('catalogue',1,true) and h.id~='cluck' and h.id~='casino' and not h.id:match('^doomsday_') then h.choice=1; for _,f in ipairs(h.fields) do h.field_values[f.key]=h.field_defaults[f.key] or 1 end end
   h.planning_page=1
  end
   
  label(x+3,y+10,'HEIST CATEGORY',14,C.muted,false,half-8)
- dropdown('heist_group',x,y+22,half,group_names,function() return S.heist_group end,function(v) S.heist_group=v; S.heist_confirm=nil; S.scroll=0; note(groups[v].name..' selected') end)
+ dropdown('heist_group',x,y+22,half,group_names,function() return S.heist_group end,function(v) S.heist_group=v; S.heist_confirm=nil; S.popup=nil; S.scroll=0; note(groups[v].name..' selected'); local selected=helpers[groups[v].ids[groups[v].index]]; if selected.enter_planning then selected.enter_planning() end end)
  local xx=x+half+gap
  label(xx+3,y+10,#group.ids>1 and 'MISSION / ACT' or 'SELECTED HEIST',14,C.muted,false,half-8)
  if #group.ids>1 then
   local names={}; for i,k in ipairs(group.ids) do names[i]=helpers[k].title end
-  dropdown('heist_variant',xx,y+22,half,names,function() return group.index end,function(v) group.index=v; S.heist_confirm=nil; S.scroll=0; note(helpers[group.ids[v]].title..' selected') end)
+  dropdown('heist_variant',xx,y+22,half,names,function() return group.index end,function(v) group.index=v; S.heist_confirm=nil; S.popup=nil; S.scroll=0; note(helpers[group.ids[v]].title..' selected') end)
  else
   rounded(xx,y+22,half,36,7,C.field); label(xx+12,y+40,h.title,17,C.white,false,half-24)
  end
  local options={{'planning','Planning'},{'tools','Mission tools'}}
- if h.planning_actions and #h.planning_actions>0 then options[#options+1]={'options','Planning actions'} end
+ if #planning_actions>0 then options[#options+1]={'options','Planning actions'} end
  if h.locations and #h.locations>0 then options[#options+1]={'locations','Locations'} end
  if h.has_cuts then options[#options+1]={'split','Team split'} end
  options[#options+1]={'presets','Presets'}
  options[#options+1]={'diagnostics','Diagnostics'}
  local tw=(w-(#options-1)*8)/#options
  for i,o in ipairs(options) do
-  button(id('tab:'..o[1]),x+(i-1)*(tw+8),y+70,tw,34,o[2],function() tabs[h.id]=o[1]; S.heist_confirm=nil; S.scroll=0; S.focus=id('tab:'..o[1]) end,tab==o[1])
+  button(id('tab:'..o[1]),x+(i-1)*(tw+8),y+70,tw,34,o[2],function() tabs[h.id]=o[1]; if o[1]=='planning' and h.enter_planning then h.enter_planning() end; S.heist_confirm=nil; S.popup=nil; S.scroll=0; S.focus=id('tab:'..o[1]) end,tab==o[1])
  end
- local by=y+116; local bh=tab=='tools' and 354 or (tab=='planning' and h.id=='auto_shop' and 448 or 400)
+  
+ local by=y+116; local bh=tab=='tools' and ((h.id=='cayo' or h.id=='kortz') and 438 or 354) or (tab=='planning' and (h.id=='auto_shop' or h.id=='kortz') and 448 or 400)
  if tab=='planning' then
   local spec=layouts[h.id] or (h.id:match('^doomsday_') and doomsday)
   local lw=(w-gap)*.34; local rw=w-gap-lw; local rx=x+lw+gap
@@ -105,22 +114,25 @@ return function(x,y,w)
    local offset=70
    if h.choices then
     label(px+2,py+70,h.choice_label,16,C.muted,false,pw-4)
-    dropdown(id('choice'),px,py+83,pw,h.choices,function() return h.choice end,function(v) h.choice=v; h.last=h.choice_label..': '..h.choices[v]..' (selected)' end)
+    dropdown(id('choice'),px,py+83,pw,h.choices,function() return h.choice end,function(v) h.choice=v; if h.mark_planning_edit then h.mark_planning_edit('choice') end; h.last=h.choice_label..': '..h.choices[v]..' (selected)' end)
     offset=139
    end
    button(id('preps'),px,py+offset,pw,38,caption_for(h.prep),action(h.prep),true)
    button(id('resetplan'),px,py+offset+48,pw,36,h.reset,reset_planning)
-   label(px,py+offset+102,(h.live or h.connected) and 'Selections local; actions separate' or 'Local planning preview',15,C.dim,false,pw)
-   if h.planning_actions and #h.planning_actions>0 then
-    button(id('open_planning_actions'),px,py+offset+122,pw,34,'Open planning actions',function() tabs[h.id]='options'; S.scroll=0 end)
+   label(px,py+offset+102,h.id=='casino' and 'Planning available outside missions' or (h.live or h.connected) and 'Selections local; actions separate' or 'Local planning preview',15,C.dim,false,pw)
+   if #planning_actions>0 then
+    button(id('open_planning_actions'),px,py+offset+122,pw,34,'Open planning actions',function() tabs[h.id]='options'; S.popup=nil; S.scroll=0 end)
+    if h.id=='casino' then button(id('casino_solo_arm'),px,py+offset+162,pw,34,h.solo_busy and h.solo_busy() and 'Solo armed / restoring' or 'Arm Solo Launch',action('Arm Solo Launch'),true) end
+    if h.id=='kortz' then button(id('kortz_apply_target'),px,py+offset+162,pw,34,'Apply target and difficulty',action('Apply target and difficulty'),true) end
+    if h.id=='cayo' then button(id('cayo_finish_target'),px,py+offset+162,pw,34,'Instant Finish ($2m target)',action('Instant Finish ($2m target)'),true) end
    end
   end)
-  panel(rx,by,rw,bh,spec and spec.title or 'Mission details',function(px,py,pw)
+  panel(rx,by,rw,bh,spec and spec.title or (h.id=='kortz' and 'Kortz Planning' or 'Mission details'),function(px,py,pw)
    if #h.fields>0 then
     local fw=(pw-14)/2
     local indices={}
     if spec then for _,section in ipairs(spec.sections) do for _,i in ipairs(section.fields) do indices[#indices+1]=i end end end
-    local seen={}; for _,i in ipairs(indices) do seen[i]=true end; for i=1,#h.fields do if not seen[i] then indices[#indices+1]=i end end
+    local seen={}; for _,i in ipairs(indices) do seen[i]=true end; for i=1,#h.fields do local k=h.fields[i].key; if not seen[i] and not ((h.id=='kortz' or h.id=='cayo') and (k=='bag_capacity' or k=='team_lives' or k=='loot_take')) then indices[#indices+1]=i end end
      
     local count=math.max(1,math.ceil(#indices/6)); h.planning_page=math.max(1,math.min(count,h.planning_page))
     for j=1,6 do
@@ -144,7 +156,16 @@ return function(x,y,w)
      button(id('inline_payout_restore'),px,py+164,pw,36,'Restore payouts / stop hold',action('Stop payout hold and restore'))
      label(px,py+226,'Last action',15,C.dim,false,pw)
      label(px,py+252,h.last,16,C.muted,false,pw)
-    elseif count==1 then label(px,py+305,'Selections are stored in this helper only.',16,C.muted,false,pw) end
+    elseif count==1 and h.id~='cayo' then label(px,py+305,'Selections are stored in this helper only.',16,C.muted,false,pw) end
+    if h.id=='kortz' then
+     button(id('last_options_preps'),px,py+320,pw,30,'Apply & Complete Preps',action('Apply & Complete Preps'),true)
+    elseif h.id=='cayo' then
+     button(id('last_options_preps'),px,py+310,pw,30,caption_for(h.prep),action(h.prep),true)
+    elseif h.id=='casino' then
+     if h.planning_page==count then
+      button(id('last_options_preps'),px,py+310,pw,30,caption_for(h.prep),action(h.prep),true)
+     elseif h.solo_status then label(px,py+327,h.solo_status(),14,C.muted,false,pw) end
+    end
    elseif h.live then
     label(px,py+14,h.title,20,C.white,false,pw)
     button(id('select_heist'),px,py+48,pw,36,'Select this heist',function() h.run(h.unlock,true) end,true)
@@ -169,17 +190,23 @@ return function(x,y,w)
   panel(xx,by,half,bh,'Destination status',function(px,py,pw) label(px,py+16,h.title,20,C.white,false,pw); label(px,py+58,h.last,16,C.muted,false,pw); label(px,py+108,'Choose a destination to request teleport.',16,C.dim,false,pw) end)
  elseif tab=='options' then
   panel(x,by,half,bh,'Planning actions',function(px,py,pw)
-   local count=math.max(1,math.ceil(#h.planning_actions/6)); h.option_page=math.max(1,math.min(count,h.option_page or 1))
-   for j=1,6 do local i=(h.option_page-1)*6+j; local n=h.planning_actions[i]; if n then button(id('option'..i),px,py+(j-1)*46,pw,36,caption_for(n),action(n)) end end
+   local count=math.max(1,math.ceil(#planning_actions/6)); h.option_page=math.max(1,math.min(count,h.option_page or 1))
+   for j=1,6 do local i=(h.option_page-1)*6+j; local n=planning_actions[i]; if n then button(id('option'..i),px,py+(j-1)*46,pw,36,caption_for(n),action(n)) end end
    if count>1 then button(id('optprev'),px,py+292,48,32,'<',function() h.option_page=(h.option_page-2)%count+1 end); label(px+pw/2,py+308,h.option_page..' / '..count,16,C.muted,true,pw-110); button(id('optnext'),px+pw-48,py+292,48,32,'>',function() h.option_page=h.option_page%count+1 end) end
   end)
-  panel(xx,by,half,bh,'Action status',function(px,py,pw) label(px,py+16,h.title,20,C.white,false,pw); label(px,py+58,h.last,16,C.muted,false,pw); label(px,py+108,'Planning changes require explicit Apply.',16,C.dim,false,pw) end)
+  panel(xx,by,half,bh,'Action status',function(px,py,pw) label(px,py+16,h.title,20,C.white,false,pw); label(px,py+58,h.last,16,C.muted,false,pw); label(px,py+108,h.loot_hold_status and h.loot_hold_status() or 'Planning changes require explicit Apply.',16,C.dim,false,pw); if h.id=='cayo' and h.cut_hold_status then label(px,py+140,h.cut_hold_status(),15,C.dim,false,pw) end end)
  elseif tab=='tools' then
   local lw=(w-gap)*.34; local rx=x+lw+gap; local rw=w-lw-gap
   local params=runtime_fields(h)
+   
+  local bag
+  if h.id=='cayo' or h.id=='kortz' then
+   for i,f in ipairs(params) do if f.key=='bag_capacity' then bag=f; table.remove(params,i); break end end
+  end
   h.tool_param=math.max(1,math.min(#params,h.tool_param or 1))
   local entries={}
   local function add(key,n,fn,primary)
+   if n=='Read Team Lives' or n=='Mission Diagnostics' or n=='Refresh Status' then return end
    entries[#entries+1]={key=key,name=n,fn=fn,primary=primary,category=category(n)}
   end
   if h.live then
@@ -191,6 +218,29 @@ return function(x,y,w)
    add('action'..i,caption_for(n),action(n),i==1 and not n:lower():find('diagnostic',1,true))
   end
    
+  for _,t in ipairs(h.tool_toggles or {}) do
+   entries[#entries+1]={key=t.key,name=t.title,get=t.get,set=function(v) h.run(t.set,v) end,category=t.category or category(t.title)}
+  end
+   
+  if h.id=='cayo' then
+   for i,e in ipairs(entries) do
+    if e.key=='cayo_solo_keycard_trigger' then
+     e.category=4; table.remove(entries,i); table.insert(entries,math.min(3,#entries+1),e); break
+    end
+   end
+   for i,e in ipairs(entries) do
+    if e.key=='cayo_trolley_auto_grab' then table.remove(entries,i); table.insert(entries,math.min(4,#entries+1),e); break end
+   end
+  end
+  if h.id=='kortz' then
+   for i,e in ipairs(entries) do if e.key=='kortz_auto_hack' then table.remove(entries,i);table.insert(entries,3,e);break end end
+  end
+  if h.id=='casino' then
+   local pos=math.min(3,#entries+1)
+   for _,key in ipairs({'casino_vault_freeze','casino_fast_pickup'}) do
+    for i,e in ipairs(entries) do if e.key==key then table.remove(entries,i);table.insert(entries,pos,e);pos=pos+1;break end end
+   end
+  end
   h.tool_category=math.max(1,math.min(#tool_categories,h.tool_category or 1))
   local visible={}; for _,e in ipairs(entries) do if h.tool_category==1 or e.category==h.tool_category then visible[#visible+1]=e end end
   local count=math.max(1,math.ceil(#visible/10)); h.tools_page=math.max(1,math.min(count,h.tools_page or 1))
@@ -202,20 +252,27 @@ return function(x,y,w)
     label(px,py+39,(ms.controller_label or 'Controller')..': '..summary,15,(type(ms.threads)=='number' and ms.threads>0 and not ms.error) and C.green or C.warn,false,pw)
     label(px,py+63,ms.error and 'Controller query failed' or ms.owned==true and 'Host verified; mission ID separate' or ms.owned==false and ('Host player: '..tostring(ms.host)) or ms.reason or 'Mission identity not verified',14,C.muted,false,pw)
    else label(px,py+39,'Current state: Preview',15,C.warn,false,pw) end
-   if h.refresh_mission then button(id('scan'),px,py+79,pw,32,'Refresh controller status',action('Mission Diagnostics')) end
+
+   local param_y=0
+   if bag then
+    label(px,py+123,'Bag capacity',15,C.white,false,pw)
+    dropdown(id('tool_value:bag_capacity'),px,py+135,pw,bag.items,bag.get,bag.set)
+    button(id('bag_apply'),px,py+179,pw,32,'Apply & hold capacity',action('Apply Bag Capacity'),true)
+    param_y=96
+   end
    if #params>0 then
     local f=params[h.tool_param]; local names={}; for i,v in ipairs(params) do names[i]=v.title end
-    label(px,py+125,'Mission parameter (staged)',14,C.muted,false,pw)
+    label(px,py+125+param_y,'Mission parameter (staged)',14,C.muted,false,pw)
     if #params>1 then
-     dropdown(id('tool_param'),px,py+137,pw,names,function() return h.tool_param end,function(v) h.tool_param=v; S.popup=nil end)
-     dropdown(id('tool_value:'..f.key),px,py+181,pw,f.items,f.get,f.set)
+     dropdown(id('tool_param'),px,py+137+param_y,pw,names,function() return h.tool_param end,function(v) h.tool_param=v; S.popup=nil end)
+     dropdown(id('tool_value:'..f.key),px,py+181+param_y,pw,f.items,f.get,f.set)
     else
-     label(px,py+147,f.title,15,C.white,false,pw)
-     dropdown(id('tool_value:'..f.key),px,py+161,pw,f.items,f.get,f.set)
+     label(px,py+147+param_y,f.title,15,C.white,false,pw)
+     dropdown(id('tool_value:'..f.key),px,py+161+param_y,pw,f.items,f.get,f.set)
     end
-   else label(px,py+133,'No adjustable mission parameters.',14,C.dim,false,pw) end
-   label(px,py+240,'Last action',14,C.dim,false,pw)
-   label(px,py+262,h.last,15,C.muted,false,pw)
+   else label(px,py+133+param_y,'No adjustable mission parameters.',14,C.dim,false,pw) end
+   label(px,py+240+param_y,'Last action',14,C.dim,false,pw)
+   label(px,py+262+param_y,h.last,15,C.muted,false,pw)
   end)
   panel(rx,by,rw,bh,'Mission tools',function(px,py,pw)
    local fw=(pw-10)/2
@@ -223,7 +280,7 @@ return function(x,y,w)
    for j=1,10 do
     local e=visible[(h.tools_page-1)*10+j]
     if e then local bx=px+((j-1)%2)*(fw+10); local yy=py+45+math.floor((j-1)/2)*39
-     button(id(e.key),bx,yy,fw,32,e.name,e.fn,e.primary)
+     if e.get then toggle(id(e.key),bx,yy,fw,e.name,e.get,e.set) else button(id(e.key),bx,yy,fw,32,e.name,e.fn,e.primary) end
     end
    end
    if #visible==0 then label(px,py+75,'No tools in this category.',16,C.muted,false,pw) end
@@ -267,7 +324,8 @@ return function(x,y,w)
    if h.apply_cuts then
     button(id('readcuts'),px,py+78,pw,36,'Read board cuts',function() h.run(h.read_cuts) end)
     button(id('resetcuts'),px,py+124,pw,36,'Reset board cuts',function() h.run(h.reset_cuts) end)
-    label(px,py+185,'Apply only on matching board.',15,C.dim,false,pw)
+    label(px,py+185,h.cut_hold_status and h.cut_hold_status() or 'Apply only on matching board.',15,C.dim,false,pw)
+    if h.stop_cut_hold then button(id('stopcuts'),px,py+205,pw,32,'Stop cut hold',function() h.run(h.stop_cut_hold) end) end
    else
    local g,s=h.flag('Bonus preview'); toggle(id('bonus'),px,py+78,pw,'Bonus preview',g,s)
    g,s=h.flag('Payout preview'); toggle(id('payout'),px,py+118,pw,'Payout preview',g,s)
@@ -284,13 +342,13 @@ return function(x,y,w)
     local col=h.selected[i] and C.accent or C.dim
     if not circle(bx+8,yy+13,12,col) then rounded(bx+2,yy+7,12,12,5,col) end
     label(bx+25,yy+13,'Player '..i,17,C.white,false,fw-25)
-    stepper(id('cut'..i),bx,yy+30,fw,function() return h.cuts[i] end,function(v) h.cuts[i]=v; h.preset=3; h.preview('Preview cut changed') end,5,h.cut_min or 0,h.cut_max or 100)
+    stepper(id('cut'..i),bx,yy+30,fw,function() return h.cuts[i] end,function(v) h.cuts[i]=v; h.preset=3; h.preview('Preview cut changed') end,5,h.cut_hold_status and 0 or h.cut_min or 0,h.cut_max or 100)
    end
    local total=h.total(); local ay=py+211
    fill(px,ay-12,pw,1,C.border)
    label(px,ay+8,'Configured total: '..total..'%',20,total==100 and C.green or C.warn,false,pw)
    label(px,ay+39,h.apply_cuts and ('Active players: '..(h.cut_min or 5)..'-'..(h.cut_max or 500)..'% in 5% steps.') or (total==100 and 'Distribution totals 100%' or 'Distribution must total 100%'),16,C.muted,false,pw)
-   button(id('applycuts'),px,ay+64,pw,40,h.apply_cuts and 'Apply board cuts' or 'Validate local split',function() if h.apply_cuts then h.run(h.apply_cuts) else h.preview(h.total()==100 and 'Local split validated' or 'Local split must total 100%') end end,true)
+   button(id('applycuts'),px,ay+64,pw,40,h.cut_hold_status and 'Apply cut / hold solo' or h.apply_cuts and 'Apply board cuts' or 'Validate local split',function() if h.apply_cuts then h.run(h.apply_cuts) else h.preview(h.total()==100 and 'Local split validated' or 'Local split must total 100%') end end,true)
   end)
  else
   panel(x,by,half,bh,'Saved presets',function(px,py,pw)

@@ -49,33 +49,6 @@ return function(note)
     function h.complete_preps() A.ready(false); A.setstat('MPX_HEIST_PLANNING_STAGE',-1); return 'Setups updated' end
     function h.reset_planning() A.ready(false); A.setstat('MPX_HEIST_PLANNING_STAGE',0); return 'Planning reset' end
     function h.inspect_planning() A.ready(false); return 'Planning stage: '..tostring(A.getstat('MPX_HEIST_PLANNING_STAGE')) end
-    local function board()
-        A.ready(false); assert(A.active(launcher),'Open the relevant heist planning board first')
-        local mission=A.local_read(A.hash(launcher),20196+34)
-        local current=A.global_read(2686124+PLAYER.PLAYER_ID()*77+24+2)
-        local two=(mission==1328892776 or current==1328892776)
-        assert(two==(h.player_slots==2),'Selected helper does not match board player count')
-    end
-    function h.apply_cuts()
-        board(); local values={}
-        for i=1,4 do
-            local v=i<=h.player_slots and h.cuts[i] or 0
-            assert(math.tointeger(v) and (i>h.player_slots or v>=h.cut_min) and v<=500 and v%5==0,'Invalid cut: '..i)
-            values[i]=v
-        end
-        for i,v in ipairs(values) do A.global_write(cut_base+i,v) end
-        return 'Cuts applied: '..table.concat(values,' / ')
-    end
-    function h.reset_cuts()
-        board(); for i=1,h.player_slots do h.cuts[i]=100//h.player_slots end; h.preset=1
-        return h.apply_cuts()
-    end
-    function h.read_cuts()
-        board(); local values={}
-        for i=1,h.player_slots do values[i]=A.global_read(cut_base+i) end
-        for i,v in ipairs(values) do if v>=0 and v<=500 and v%5==0 then h.cuts[i]=v end end
-        h.preset=3; return 'Board cuts: '..table.concat(values,' / ')
-    end
     function h.instant_finish()
         write_mission({{20412+1062,5},{20412+1232+1,999999},{20412+1,function(v) return v | (1<<9) | (1<<16) end}})
         return 'Finish requested; verify in game'
@@ -113,20 +86,22 @@ return function(note)
         assert(SCRIPT.SET_LOCAL_F(hash,10527+11,1.0)~=false,'Float local write rejected')
         return 'Classic minigame completion requested'
     end
+    local solo=require('auroraui_enhanced.heists.solo_runtime')({
+        now=A.now,online=A.online,transition=A.transition,
+        controller=function() local found; for _,n in ipairs({'fm_mission_controller','fm_mission_controller_2020','fm_mission_controller_v3'}) do local t=A.threads(n); if t==nil or t>1 or (t==1 and found) then return true end; if t==1 then found=n end end; return found end,
+        host=A.host,active=A.active,read_global=A.global_read,write_global=A.global_write,
+        read_local=function(n,i) return A.local_read(A.hash(n),i) end,
+        write_local=function(n,i,v) return A.local_write(n,A.hash(n),i,v) end,
+        expected_root=function() return A.global_read(262145+9212) end,
+        log=function(msg) h.last=msg; require('auroraui_enhanced.mission_trace').event('SOLO LIFECYCLE',h.id..' | '..msg) end})
+    h.solo_busy=solo.busy
     function h.solo_launch()
-        A.ready(nil); assert(A.active(launcher),'Open mission lobby first')
-        local hash=A.hash(launcher); local variation=A.local_read(hash,20196+34)
-        assert(variation>0,'No mission variation selected')
-        local current=A.global_read(2686124+PLAYER.PLAYER_ID()*77+24+2)
-        assert((variation==1328892776 or current==1328892776)==(h.player_slots==2),'Selected helper does not match lobby player count')
-        local variation_index=794989+4+1+variation*95+75
-        assert(variation_index<=0x7fffffff,'Launcher variation cannot be used as a global index')
-        A.global_read(variation_index)
-        for _,w in ipairs({{3769,1},{3772,1},{3773,1},{3776,1},{196664,0}}) do A.global_write(4718592+w[1],w[2]) end
-        A.local_write(launcher,hash,20196+15,1)
-        A.global_write(variation_index,1)
-        return 'Solo launch requested'
+        if A.active(launcher) and A.transition() then assert(g_util.is_enhanced_version(),'Enhanced only'); assert(A.online(),'Online session required') else A.ready(nil) end
+        if h.claim_solo then h.claim_solo() end
+        solo.start('Apartment'); solo.tick(); return solo.status()
     end
+    function h.tick() if solo.busy() then solo.tick() end end
+    function h.shutdown() if solo.busy() then solo.stop('unload'); assert(not solo.busy(),'Solo restoration pending') end end
     function h.refresh_mission()
         local status={controller=controller,checked=true}
         local ok,err=pcall(function()
@@ -141,6 +116,10 @@ return function(note)
     end
     h.live_actions={['Instant Finish']=h.instant_finish,['Skip Mission Objective']=h.skip_objective,['Fail Current Mission']=h.fail_mission,
         ['Skip Cutscene']=h.skip_cutscene,['Complete Active Minigame']=h.complete_minigame,[h.prep]=h.complete_preps}
+    for _,label in ipairs({'Stop Solo and Restore','Inspect Solo Launch'}) do h.actions[#h.actions+1]=label end
+    h.live_actions['Stop Solo and Restore']=function() solo.stop('manual restore'); return solo.status() end
+    h.live_actions['Inspect Solo Launch']=function() return solo.status() end
     h.locations={}; for _,v in ipairs({{'Pacific Standard Bank',235,217,106.3,false,false}}) do local label='Teleport: '..v[1]; h.locations[#h.locations+1]=label; h.live_actions[label]=function() A.ready(nil); A.teleport(v[2],v[3],v[4],v[5],v[6]); return 'Teleport requested: '..v[1] end end
+    require('auroraui_enhanced.heists.cut_hold').install(h,A,A.ready,function(tag,msg) require('auroraui_enhanced.mission_trace').event(tag,msg) end)
     return h
 end

@@ -62,10 +62,6 @@ return function(note)
     planning('Clear Doomsday cooldown',function() ready(false); A.setstat('MPX_GANGOPS_LAUNCH_TIME',os.time()-2629743); return 'Cooldown updated' end)
 
     h.cut_min=5; h.cut_max=500
-    local function board() ready(false); assert(A.active('gb_gang_ops_planning'),'Open the relevant heist planning board first') end
-    function h.apply_cuts() board(); for i=1,4 do local v=assert(math.tointeger(h.cuts[i])); assert(v>=5 and v<=500 and v%5==0,'Invalid cut'); A.global_write(1969071+812+50+i,v) end; return 'Board cuts applied' end
-    function h.read_cuts() board(); for i=1,4 do local v=A.global_read(1969071+812+50+i); if v>=5 and v<=500 and v%5==0 then h.cuts[i]=v end end; h.preset=3; return 'Board cuts read' end
-    function h.reset_cuts() for i=1,4 do h.cuts[i]=25 end; h.preset=1; return h.apply_cuts() end
 
     action('Instant Finish',function()  write_mission({{20412,12},{32785+97,80},{29326+1,99999},{32785+1+68,99999}}); return 'Finish requested; verify in game' end)
     action('Skip Cutscene',cutscene)
@@ -89,10 +85,11 @@ return function(note)
     action('Apply Team Lives',function() ready(true);  write_mission({{26838+1325+1,choose_lives()}}); return 'Team lives requested' end)
     action('Read Team Lives',function() ready(true);  return 'Team lives: '..A.local_read(mission_hash(),26838+1325+1) end)
     local solo=require('auroraui_enhanced.heists.solo_runtime')({
-        now=A.now,online=A.online,transition=A.transition,controller=function() return A.active('fm_mission_controller') or A.active('fm_mission_controller_2020') or A.active('fm_mission_controller_v3') end,
-        active=A.active,read_global=A.global_read,write_global=A.global_write,read_local=function(n,i) return A.local_read(A.hash(n),i) end,write_local=function(n,i,v) return A.local_write(n,A.hash(n),i,v) end,log=function(msg) h.last=msg end})
+        now=A.now,online=A.online,transition=A.transition,controller=function() local found; for _,n in ipairs({'fm_mission_controller','fm_mission_controller_2020','fm_mission_controller_v3'}) do local t=A.threads(n); if t==nil or t>1 or (t==1 and found) then return true end; if t==1 then found=n end end; return found end,host=A.host,
+        accept_root=function(id) if id==0 or id==0xffffffff then return false end; for _,i in ipairs({3}) do if (A.global_read(262145+4708+1+i)&0xffffffff)==id then return true end end; return false end,
+        active=A.active,read_global=A.global_read,write_global=A.global_write,read_local=function(n,i) return A.local_read(A.hash(n),i) end,write_local=function(n,i,v) return A.local_write(n,A.hash(n),i,v) end,log=function(msg) h.last=msg; require('auroraui_enhanced.mission_trace').event('SOLO LIFECYCLE',h.id..' | '..msg) end})
     h.solo_busy=solo.busy
-    action('Arm Solo Launch',function() ready(nil); if h.claim_solo then h.claim_solo() end; solo.start('Doomsday'); return solo.status() end)
+    action('Arm Solo Launch',function() assert(g_util.is_enhanced_version(),'Enhanced only'); assert(A.online(),'Online session required'); assert(A.getstat('MPX_DBASE_OWNED')>0,'Required heist property not owned'); if h.claim_solo then h.claim_solo() end; solo.start('Doomsday'); solo.tick(); return solo.status() end)
     action('Stop Solo and Restore',function() solo.stop('manual restore'); return solo.status() end)
     action('Inspect Solo Launch',function() return solo.status() end)
     ticks[#ticks+1]=function() if solo.busy() then solo.tick() end end
@@ -107,5 +104,6 @@ return function(note)
     end)
 
     action('Force Ready',function() ready(true);  mission_hash(); for i=0,3 do A.global_write(1882797+1+i*321+55+i,1) end; return 'Ready flags requested' end)
+    require('auroraui_enhanced.heists.cut_hold').install(h,A,ready,function(tag,msg) require('auroraui_enhanced.mission_trace').event(tag,msg) end)
     return h
 end

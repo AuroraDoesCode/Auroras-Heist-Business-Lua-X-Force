@@ -2,6 +2,7 @@
 local A=require('auroraui_enhanced.heists.runtime_api')
 local Native=require('auroraui_enhanced.native_compat')
 local data=require('auroraui_enhanced.online.catalog')
+local Magnet=require('auroraui_enhanced.online.magnet')
 local M={stats=data.stats,timers=data.timers}
 local function integer(v) assert(type(v)=='number' and math.tointeger(v),'Integer unavailable'); return math.tointeger(v) end
 local function tunable_hash(v) return type(v)=='number' and v or A.hash(v) end
@@ -20,6 +21,8 @@ end
 local function safe(fn,...) local ok,v=pcall(fn,...); if ok then return v end end
 function M.new(note)
  local self={status='Ready',saved={},session={},stat_value=nil,timer_values=nil}
+ self.magnet=Magnet.new(note)
+ function self.tick(now) self.magnet.tick(now) end
  local function run(fn)
   local ok,v=pcall(fn); self.status=ok and tostring(v or 'Done') or tostring(v):gsub('^.-:%d+: ',''); note(self.status,ok and 'success' or 'error'); return ok
  end
@@ -82,7 +85,7 @@ function M.new(note)
  function self.inspect_scripts(names)
   local rows={}; for _,n in ipairs(names) do local threads=safe(A.threads,n); rows[#rows+1]={name=n,threads=threads} end; return rows
  end
- function self.shutdown() if self.count()>0 then self.restore() end end
+ function self.shutdown() self.magnet.shutdown(); if self.count()>0 then self.restore() end end
  return self
 end
 return M

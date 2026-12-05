@@ -16,6 +16,7 @@ function M.new(note)
   return truth('ENTITY.DOES_ENTITY_EXIST',e.h) and truth('ENTITY.IS_ENTITY_AN_OBJECT',e.h) and call('NETWORK.NETWORK_GET_ENTITY_IS_NETWORKED',e.h)==false and hash(call('ENTITY.GET_ENTITY_MODEL',e.h))==hash(e.model)
  end
  local function remove(e)
+  assert(type(e.h)=='number' and math.tointeger(e.h) and e.h>0,'Invalid tracked object handle; refusing deletion')
   if call('ENTITY.DOES_ENTITY_EXIST',e.h)==false then return true end
   assert(valid(e),'Object identity changed; refusing deletion')
   call('ENTITY.SET_ENTITY_AS_MISSION_ENTITY',e.h,true,true)
@@ -25,12 +26,14 @@ function M.new(note)
  local function release(j)
   if j and j.requested then safe(call,'STREAMING.SET_MODEL_AS_NO_LONGER_NEEDED',j.model);j.requested=false end
  end
- function s.clear()
+ function s.clear(step)
   release(s.job);s.job=nil
+  if step then step("streaming request released") end
   local failures=0
   for i=#s.pool,1,-1 do
    local ok,gone=safe(remove,s.pool[i])
    if ok and gone then table.remove(s.pool,i) else failures=failures+1 end
+   if step then step("object "..i.." / "..(ok and gone and "removed" or "unverified")) end
   end
   s.created=#s.pool
   s.status=failures==0 and 'Objects deleted / queue cancelled' or ('Deletion unverified: '..failures..' retained')
@@ -164,7 +167,7 @@ function M.new(note)
   if not s.last_prune or now-s.last_prune>=500 then s.last_prune=now;s.prune() end
   local ok,err=pcall(tick,now);if not ok then s.cancel();s.status='Stopped: '..tostring(err);note(s.status,'warning') end
  end
- function s.shutdown() return s.clear() end
+ function s.shutdown(step) return s.clear(step) end
  return s
 end
 return M

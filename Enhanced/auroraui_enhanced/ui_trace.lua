@@ -1,6 +1,6 @@
  
 local M={}
-local LIMIT=256*1024
+local LIMIT=2*1024*1024
 local function clean(v)
  return tostring(v or '-'):gsub('[%c]',' '):sub(1,1800)
 end
@@ -10,7 +10,7 @@ function M.traceback(err)
  return s
 end
 function M.new(root,logger)
- local t={path=root..'/ui_crash_trace.log',previous=root..'/ui_crash_trace.previous.log',size=0,seq=0,enabled=true}
+ local t={path=root..'/log.txt',previous=root..'/log.previous.txt',size=0,seq=0,enabled=true}
  local function warn(msg) if type(logger)=='function' then pcall(logger,'[Aurora UI trace] '..clean(msg)) end end
  local function rotate()
   if not io or not io.open or not os or not os.rename then return false end

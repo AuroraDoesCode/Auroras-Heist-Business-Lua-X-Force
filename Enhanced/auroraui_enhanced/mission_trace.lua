@@ -15,7 +15,7 @@ function M.detail(event,detail)
  if not ok or type(t)~='number' or t~=t then return end
  if not window or t<window or t-window>=5000 then window=t; seen={};count=0 end
  local key=event..'|'..tostring(detail)
- if seen[key] or count>=32 then return end
+ if seen[key] then return end
  seen[key]=true;count=count+1;send(event,detail)
 end
 function M.wrap(kind,id,fn)

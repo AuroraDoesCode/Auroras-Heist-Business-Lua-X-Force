@@ -1,4 +1,5 @@
  
+ 
 local N=require('auroraui_enhanced.expansion.native')
 local M={}
 local function safe(ui,fn) return function() local ok,e=pcall(fn);if not ok then ui.note(tostring(e):gsub('^.-:%d+: ',''),'warning') end end end
@@ -131,7 +132,7 @@ function M.world(S,ui,root)
   if S.route and S.route.group=="world" then t=S.route.index;S.route=nil end
   tabs(S,ui,'world:tab',x,y,w,{'Catalogue','Blueprints','Location','Editor','Spawned'},t,function(v)t=v end);local top=y+42;local a,b=split(w);local rx=x+a+12
   if t==1 then
-   ui.panel(x,top,a,400,'Model catalogue',function(px,py,pw)
+   ui.panel(x,top,a,444,'Model catalogue',function(px,py,pw)
     field(ui,'world:kind',px,py,pw,'Catalogue',{'Objects','Peds','Scene labels'},function()return kind end,function(v)kind=v;refresh('')end)
     btn(ui,'world:search',px,py+65,pw,query=='' and 'Search model names' or 'Search: '..query,function()ui.search(query,refresh)end)
     text(ui,px,py+119,pw,count..' matches (first 250 displayed)')
@@ -141,7 +142,7 @@ function M.world(S,ui,root)
     btn(ui,'world:hidepreview',px,py+295,pw,'Cancel preview',studio.cancel)
     btn(ui,'world:confirm1',px,py+337,pw,'Confirm solid placement',studio.confirm,true)
    end)
-   ui.panel(rx,top,b,400,'Placement draft',function(px,py,pw)
+   ui.panel(rx,top,b,444,'Placement draft',function(px,py,pw)
     local hw=(pw-8)/2;for i,k in ipairs({'X offset (m)','Y offset (m)','Z offset (m)'}) do local j=i;field(ui,'world:offset'..i,px+((i-1)%2)*(hw+8),py+((i-1)//2)*64,hw,k,nums,function()return offset[j]+101 end,function(v)offset[j]=v-101 end)end
     field(ui,'world:yaw',px+hw+8,py+64,hw,'Heading (degrees)',angles,function()return yaw end,function(v)yaw=v end)
     local parents={'None'};for i=1,#bp.items do parents[#parents+1]='Placement '..i end;parent=math.min(parent,#parents)
@@ -231,7 +232,7 @@ function M.world(S,ui,root)
    end)
    ui.panel(rx,top,b,400,'World tools',function(px,py,pw)text(ui,px,py+15,pw,'Local previews / solid placements | no networked entities');text(ui,px,py+55,pw,'Parent transforms resolved at spawn; no live attachments.');text(ui,px,py+100,pw,'Deletion verified by entity existence.',ui.C.warn);text(ui,px,py+145,pw,studio.status)end)
   end
-  return t==5 and 540 or 448
+  return t==5 and 540 or t==1 and 494 or 448
  end
  return render,studio
 end

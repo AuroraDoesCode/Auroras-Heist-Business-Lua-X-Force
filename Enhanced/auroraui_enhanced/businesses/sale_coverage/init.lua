@@ -66,13 +66,15 @@ function M.inspect(id,probe)
  return r
 end
 local state_fields={
- biker={{"Subtype",755},{"Delivered",860},{"Required",912}},
+ vehicle_export={{"Stage",1341},{"Phase",1348},{"Result",1349},{"Subtype",898},{"Mode",895},{"Vehicles",1539},{"Collection",1553}},
+ special_cargo={{"Stage",576},{"Phase",581},{"Result",582},{"Subtype",583},{"Configuration",1159},{"Warehouse",630},{"Cargo requested",1171},{"Drops",633},{"Vehicles completed",1172},{"Flags",577}},
+ biker={{"Business type",738},{"Subtype",755},{"Delivered",860},{"Required",912}},
  bunker={{"Subtype",1276},{"Stage",1848},{"Phase",1856},{"Result",1857},{"Vehicles",2049},{"Delivered",2091}},
  hangar_air={{"Subtype",2000},{"Stage",2759},{"Phase",2768},{"Result",2769},{"Vehicles",3033},{"Delivered",3076}},
  nightclub={{"Subtype",2425},{"Stage",2395},{"Phase",2422},{"Result",2423},{"Vehicles",2428},{"Delivered",2599},{"Required",2600}},
  acid_sell={{"Subtype",7164},{"Stage",7098},{"Phase",7104},{"Result",7099},{"Delivered",163},{"Required",162}},
  acid_source={{"Stage",9067},{"Result",9068}},
- hangar_land={{"Configuration",4789}}, weed_shop={{"Configuration",5258}},salvage_yard={{"Configuration",2224}},
+ hangar_land={{"Configuration",4789},{"Stage",4727},{"Result",4728},{"Phase",4733},{"Required",213},{"Delivered",214},{"Context host",4063},{"Instance",4080}}, weed_shop={{"Configuration",5258}},salvage_yard={{"Configuration",2224}},
 }
 function M.sample_state(id)
  local d=M.get(id);local r=M.inspect(id,true);r.fields={}
@@ -83,6 +85,18 @@ function M.sample_state(id)
   local h=A.hash(d.script);local values={}
   for _,f in ipairs(schema) do values[f[1]]=assert(math.tointeger(A.local_read(h,f[2])),"Read unavailable") end
   for _,f in ipairs(schema) do assert(A.local_read(h,f[2])==values[f[1]],"Changing mission state") end
+  if id=='vehicle_export' and values.Vehicles>=1 and values.Vehicles<=4 then
+   local delivered=0
+   for i=0,values.Vehicles-1 do
+    local f=assert(math.tointeger(A.local_read(h,939+2*i)),"Vehicle flags unavailable")
+    local dest=assert(math.tointeger(A.local_read(h,1534+i)),"Buyer unavailable")
+    local ack=assert(math.tointeger(A.local_read(h,1516+i)),"Delivery receipt destination unavailable")
+    local paid=assert(math.tointeger(A.local_read(h,1522+i)),"Delivery receipt amount unavailable")
+    if (f&(1<<18))~=0 then delivered=delivered+1 end
+    r.fields[#r.fields+1]={"Car "..(i+1).." flags/buyer/receipt/amount",string.format('%d/%d/%d/%d',f,dest,ack,paid)}
+   end
+   r.fields[#r.fields+1]={"Delivered",delivered..'/'..values.Vehicles}
+  end
   A.ready();assert(count(d)==1,"Controller changed")
   for _,f in ipairs(schema) do r.fields[#r.fields+1]={f[1],values[f[1]]} end
   if id=="bunker" and values.Subtype>=14 and values.Subtype<=19 and values.Vehicles>=1 and values.Vehicles<=8 then

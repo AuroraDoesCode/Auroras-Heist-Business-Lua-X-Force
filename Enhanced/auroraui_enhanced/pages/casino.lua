@@ -3,12 +3,12 @@ local Cards=require('auroraui_enhanced.casino.cards')
 return function(S,ui,root)
  local C,panel,button,label,dropdown=ui.C,ui.panel,ui.button,ui.label,ui.dropdown
  local rt=require('auroraui_enhanced.casino.runtime')(ui.note,S.trace)
- local selected=1; local names={'Overview','Blackjack','Three Card Poker','Roulette','Slots','Lucky Wheel','History','Services'}
+ local selected=1; local names={'Overview','Blackjack','Three Card Poker','Roulette','Slots','Lucky Wheel','History','Services','Inside Track'}
  local journal=require('auroraui_enhanced.expansion.journal').new(root); local hist_kind,hist_outcome,hist_page=1,1,1;local chip_input='0';local balance_delta=nil;local reset_armed=false
  local hands={blackjack={},poker={}}; local card=1; local confirm=nil
  local dealer=1; local dealer_names={'Ace','2','3','4','5','6','7','8','9','10 / face card'}
  local choices={}; for i=1,52 do choices[i]=Cards.name(i) end
- local needs_confirm={['Force Dealer Bust']=true,['Reset Casino Cooldown']=true,['Force Red 18']=true,['Rig Slot Machines']=true,['Lose Slot Machines']=true,['Apply Lucky Wheel Prize']=true}
+ local needs_confirm={['Force Dealer Bust']=true,['Reset Casino Cooldown']=true,['Force Red 18']=true,['Rig Slot Machines']=true,['Lose Slot Machines']=true,['Apply Lucky Wheel Prize']=true,['Request low dealer hand']=true,['Apply selected pocket']=true,['Arm single-race result']=true}
  local function reset_confirmation() confirm=nil end
  local function rows(group,px,py,pw)
   local arr=rt.groups[group] or {}; local yy=py
@@ -70,7 +70,7 @@ return function(S,ui,root)
   if S.route and S.route.group=="casino" then selected=S.route.index;S.route=nil;reset_confirmation()end
   if page_epoch~=S.page_epoch then page_epoch=S.page_epoch; confirm=nil end
   if S.trace then S.trace.stage('CASINO SUBTAB',names[selected] or 'unknown') end
-  local short_names={'Overview','Blackjack','3 Card Poker','Roulette','Slots','Lucky Wheel','History','Services'}
+  local short_names={'Overview','Blackjack','3 Card Poker','Roulette','Slots','Lucky Wheel','History','Services','Inside Track'}
   local tw=(w-(#names-1)*8)/#names
   for i,name in ipairs(names) do local k=i; button('casino:tab:'..i,x+(i-1)*(tw+8),y,tw,36,short_names[i],function() selected=k; reset_confirmation(); S.popup=nil; S.scroll=0 end,selected==i) end
   local top=y+48; local left=(w-12)*.5; local rx=x+left+12; local right=w-left-12
@@ -87,7 +87,8 @@ return function(S,ui,root)
     for i=2,6 do local k=i; button('casino:quick:'..i,px,py+(i-2)*42,pw,34,names[i],function() selected=k; reset_confirmation(); S.popup=nil; S.scroll=0 end) end
     label(px,py+230,'Latest result',15,C.muted,false,pw)
     label(px,py+260,rt.status,16,C.white,false,pw)
-    button('casino:services:quick',px,py+296,pw,34,'Chip services & script status',function() selected=8;reset_confirmation();S.popup=nil;S.scroll=0 end)
+    button('casino:services:quick',px,py+296,(pw-8)/2,34,'Chip services',function() selected=8;reset_confirmation();S.popup=nil;S.scroll=0 end)
+    button('casino:track:quick',px+(pw+8)/2,py+296,(pw-8)/2,34,'Inside Track',function() selected=9;reset_confirmation();S.popup=nil;S.scroll=0 end)
    end)
   elseif selected==2 or selected==3 then
    local group=selected==2 and 'Blackjack' or 'Three Card Poker'; local kind=selected==2 and 'blackjack' or 'poker'
@@ -102,7 +103,7 @@ return function(S,ui,root)
      label(px,py+282,Cards.blackjack_advice(hands.blackjack,dealer),20,C.green,false,pw)
      label(px,py+311,'Reference: S17, DAS, no surrender.',14,C.dim,false,pw)
     else
-     label(px,yy+107,'Outcome writes disabled: layout unverified.',14,C.warn,false,pw)
+     label(px,yy+107,'Dealer edit: during play/fold decision only.',14,C.warn,false,pw)
      label(px,py+223,'Three-card probabilities (single deck)',15,C.muted,false,pw)
      label(px,py+249,'Straight flush 0.22% | Trips 0.24%',15,C.white,false,pw)
      label(px,py+273,'Straight 3.26% | Flush 4.96%',15,C.white,false,pw)
@@ -154,12 +155,13 @@ return function(S,ui,root)
     button('casino:history:reset',px+bw+8,py+246,bw,34,reset_armed and 'Confirm reset' or 'Reset session',function()if not reset_armed then reset_armed=true;return end;journal.reset();balance_delta=nil;hist_page=1;reset_armed=false end,reset_armed)
    end)
   else
-   local group=({'','','','Roulette','Slot machines','Lucky Wheel'})[selected]
+   local group=({'','','','Roulette','Slot machines','Lucky Wheel','','','Inside Track'})[selected]
    panel(x,top,left,400,group..' tools',function(px,py,pw) rows(group,px,py,pw) end)
    panel(rx,top,right,400,'Game status',function(px,py,pw)
     label(px,py+12,'Latest result',15,C.muted,false,pw); label(px,py+42,rt.status,18,C.white,false,pw)
     label(px,py+86,'Requires a compatible active game script.',15,C.dim,false,pw)
     label(px,py+115,'Live actions use previous Enhanced controls.',15,C.dim,false,pw)
+    if selected==9 then label(px,py+155,'Single-event race only; no shared main-event writes.',15,C.warn,false,pw); label(px,py+188,'If safe window is missed, no result is changed.',15,C.muted,false,pw) end
     if selected==5 then label(px,py+155,'Restore saved reels before leaving the machine.',15,C.warn,false,pw) end
    end)
   end

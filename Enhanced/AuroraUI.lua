@@ -31,22 +31,26 @@ assert(type(heist_page_factory) == "function", "Invalid AuroraUI heist page modu
  
 g_lua.register()
 local NAME = 'AuroraUI'
-local S = {visible=false, stopping=false, unload_requested=false, debug=false,
+local S = {visible=false, stopping=false, unload_requested=false, debug=true,
     page=1, scroll=0, max_scroll=0, focus=nil, mx=nil, my=nil, down=false,
     ready=false, keys={}, keyboard_mode=false, popup=nil, drag=nil, dx=0, dy=0, quality=2, rect_count=0, peak_rects=0,
     show_banner=true, sprites=true, animations=true, motion={}, motion_dt=1/60, sprite_count=0, extra_sprites=0, small_sprites=0, peak_sprites=0, panel_sprites=0, status='Ready', hits={}, focusables={}, preset=1,
     flags={}}
-local W,H=1120,730
+local W,H=1240,760
 local Nav=require("auroraui_enhanced.ui_navigation")
 local Input={held={},repeat_state={},clock=0,blocked=false,chord=false,controller=false}
 S.navitems={}
 S.theme=1; S.size=2
+S.version='v2.0 Native HUD | R103'
 local C={white={249,244,255},muted={179,161,204},dim={129,111,156},
     top={10,8,18},bottom={79,15,122},border={106,53,157},panel={25,15,42},
     panel2={37,17,59},button={62,31,99},hover={105,48,158},field={37,20,61},
     accent={193,53,230},pink={245,169,184},blue={91,206,250},green={119,230,177},
     warn={238,177,100},black={0,0,0}}
-local function log(s) if S.debug then g_logger.log_info('['..NAME..'] '..tostring(s)) end end
+local function log(s)
+    if S.trace then S.trace.event('DEBUG',tostring(s)) end
+    if S.debug and g_logger and type(g_logger.log_info)=='function' then pcall(g_logger.log_info,'['..NAME..'] '..tostring(s)) end
+end
 local function read(fn,...) if type(fn)=='function' then local ok,v=pcall(fn,...); if ok then return v end end end
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function yes(v) return v==true or v==1 end
@@ -85,7 +89,7 @@ local function obscured(x,y,w,h)
     local p=V.occlusion
     return p~=nil and x<p.x+p.w and x+w>p.x and y<p.y+p.h and y+h>p.y
 end
-local DROP_ROWS=10
+local DROP_ROWS=7
 local function popup_filter(p)
     local list={}; local q=(p.query or ''):lower()
     for i,v in ipairs(p.items) do
@@ -175,11 +179,18 @@ local function sprite(dict,name,x,y,w,h,c,angle,a)
     end
     S.sprite_count=S.sprite_count+1; return true
 end
-local function sprite_release()
+local function sprite_release(step)
+    local all_ok=true
     for dict,d in pairs(T.dicts) do
-        if d.requested then read(UI.SET_STREAMED_TEXTURE_DICT_AS_NO_LONGER_NEEDED,dict) end
+        if d.requested then
+            if step then
+                local ok,v=pcall(UI.SET_STREAMED_TEXTURE_DICT_AS_NO_LONGER_NEEDED,dict)
+                if not ok or v==false then all_ok=false; log("Texture release unverified: "..dict.." | "..tostring(v)); step("texture "..dict.." unverified") else step("texture "..dict.." released") end
+            else read(UI.SET_STREAMED_TEXTURE_DICT_AS_NO_LONGER_NEEDED,dict) end
+        end
     end
     T.dicts={}
+    return all_ok
 end
 local function set_sprites(v)
     S.sprites=v==true; T.failed=false; T.args=nil
@@ -243,20 +254,21 @@ local function gradient(x,y,w,h,r,a,b,n)
     for i=0,n-5 do band(shoulder+i*(h-2*shoulder)/(n-4),shoulder+(i+1)*(h-2*shoulder)/(n-4),0) end
     band(h-shoulder,h-cap,r*.14); band(h-cap,h,r*.48)
 end
+local TextFit=require("auroraui_enhanced.ui_text_fit")
 local function label(x,cy,s,size,c,center,maxw,font)
     s=tostring(s or ''):gsub('~',''):gsub('%c',' ')
     font=font or 0
     if size<=17 then size=size*.94 end
-    local scale=size*.021*(V.scale/.00105)
-    local width_factor=font==4 and .44 or font==2 and .60 or .51
-    if maxw then
-        local cap=math.max(1,math.floor(maxw/(size*width_factor)))
-        s=budget.trim(s,cap)
-    end
     local clip=V.clip
+    if clip then
+        local available=center and 2*math.min(x-clip.x,clip.x+clip.w-x) or clip.x+clip.w-x
+        maxw=math.min(maxw or available,available)
+    end
+    if maxw and maxw<=0 then return end
+    if maxw then s,size=TextFit.fit(s,size,maxw,font) else s=budget.trim(s,99) end
+    local scale=size*.021*(V.scale/.00105)
     if clip and (cy-size/2<clip.y or cy+size/2>clip.y+clip.h or x<clip.x or x>clip.x+clip.w) then return end
-     
-    local tw=math.max(2,#s*size*.78)
+    local tw=TextFit.width(s,size,font)
     local lx=center and x-tw/2 or x
      
      
@@ -361,7 +373,15 @@ local function sprite_button(x,y,w,h,top,bottom)
 end
  
 local function soft_surface(x,y,w,h,c)
-    rounded(x,y,w,h,math.min(7,h*.23,w*.23),c)
+     
+     
+    if w<=0 or h<=0 then return true end
+    local r=math.min(7,h*.23,w*.23)
+    if r<2 then fill(x,y,w,h,c);return true end
+    local inset=r*.42
+    fill(x+inset,y,w-2*inset,r*.65,c)
+    fill(x,y+r*.65,w,h-r*1.30,c)
+    fill(x+inset,y+h-r*.65,w-2*inset,r*.65,c)
     return true
 end
  
@@ -399,7 +419,7 @@ local function button(id,x,y,w,h,title,fn,primary)
         if not soft_surface(x,y,w,h,color) then rounded(x,y,w,h,7,color) end
         
     end
-    label(x+w/2,y+h/2,title,math.min(17,math.max(12,(w-12)/(math.max(1,#title)*.55))),C.white,true,w-12)
+    label(x+w/2,y+h/2,title,17,C.white,true,w-12)
 end
 local function capsule(x,y,w,h,c)
     local r=h/2
@@ -488,11 +508,12 @@ local function panel(x,y,w,h,title,fn)
     fill(x+14,y+15,3,23,C.accent)
     label(x+25,y+25,title,23,C.white,false,w-40,4)
     fill(x+14,y+45,w-28,1,C.border)
+    if V.clip then S.panel_bottom=math.max(S.panel_bottom or 0,y+h) end
     fn(x+14,y+56,w-28)
 end
  
-local pages={[1]='Overview',[2]='Player',[3]='Vehicles',[4]='Businesses',[6]='Heists',[7]='Casino',[8]='Online',[9]='Settings',[10]='World',[11]='Extras',[12]='Find'}
-local nav_order={1,2,3,10,4,6,7,8,11,12,9}
+local pages={[1]='Overview',[2]='Player',[3]='Vehicles',[4]='Businesses',[6]='Heists',[7]='Casino',[8]='Online',[9]='Settings',[10]='World',[11]='Extras',[12]='Find',[13]='Credits'}
+local nav_order={1,2,3,10,4,6,7,8,11,12,9,13}
  
 local function line(x1,y1,x2,y2,c)
     local dx,dy=x2-x1,y2-y1
@@ -516,7 +537,7 @@ local function icon(i,x,y,c)
      
      
     if S.page==1 and not sprite_ready('mpinventory') then
-        local names={[1]='HOME',[2]='SELF',[3]='AUTO',[4]='BIZ',[6]='HEIST',[7]='CASINO',[8]='NET',[9]='SET',[10]='WORLD',[11]='TOOLS',[12]='FIND'}
+        local names={[1]='HOME',[2]='SELF',[3]='AUTO',[4]='BIZ',[6]='HEIST',[7]='CASINO',[8]='NET',[9]='SET',[10]='WORLD',[11]='TOOLS',[12]='FIND',[13]='CRED'}
         label(x,y,names[i] or '?',13,c,true,52); return
     end
     local asset=nav_sprites[i]
@@ -551,6 +572,7 @@ local function icon(i,x,y,c)
     shapes[10]={{-13,9,26,2},{-11,5,4,4},{-8,1,4,4},{-5,-3,4,4},{-2,-7,4,4},{1,-3,4,4},{4,1,4,4},{7,5,4,4},{8,-9,4,4}}
     shapes[11]={{-12,-6,24,2},{-12,8,24,2},{-12,-4,2,12},{10,-4,2,12},{-5,-11,10,2},{-5,-9,2,3},{3,-9,2,3},{-10,0,20,2},{-2,-1,4,4}}
     shapes[12]={{-8,-12,12,2},{-12,-8,2,12},{6,-8,2,12},{-8,6,12,2},{-10,-10,3,3},{5,-10,3,3},{-10,5,3,3},{5,5,3,3},{8,8,3,3},{11,11,3,3}}
+    shapes[13]={{-10,-12,20,2},{-10,10,20,2},{-10,-10,2,20},{8,-10,2,20},{-5,-5,10,2},{-5,0,10,2},{-5,5,7,2}}
     for _,r in ipairs(shapes[i] or shapes[8]) do fill(x+r[1],y+r[2],r[3],r[4],c) end
 end
 local function change_page(i)
@@ -569,7 +591,7 @@ local function module_origin(name,fn)
     local origin=debug and debug.getinfo and type(fn)=='function' and debug.getinfo(fn,'S')
     return name..' | loaded='..tostring(origin and origin.source or 'unknown')..' | search='..tostring(package.searchpath(name,package.path))
 end
-S.trace.event('BUILD','v2.0 Native HUD | ui-selection-20261130-r20')
+S.trace.event('BUILD',S.version..' | kortz-prep-modes-20261205-r103')
 local transport=require('auroraui_enhanced.heists.runtime_api')
 S.trace.event('MODULE SOURCE',module_origin('auroraui_enhanced.heists.runtime_api',transport.setstat))
 local safes_source=require('auroraui_enhanced.businesses.safes')
@@ -656,7 +678,9 @@ local render_casino,casino_runtime=require('auroraui_enhanced.pages.casino')(S,e
 local render_online,online_runtime=require('auroraui_enhanced.pages.online')(S,extra_ui,helpers)
 local render_find=require("auroraui_enhanced.workspace.find_page")(S,extra_ui,preset_root.."/config",function(d) change_page(d.page); if d.group~="page" then S.route=d end end)
 local settings_tab=1;local native_query="VEHICLE.GET_";local native_list={};local native_pick=1;local native_registry=require("auroraui_enhanced.native_registry");local log_page=1
+local render_credits=require("auroraui_enhanced.pages.credits")(S,extra_ui)
 local function render_other(x,y,w)
+    if S.page==13 then return render_credits(x,y,w) end
     if S.page==12 then return render_find(x,y,w) end
     if S.page==1 then return render_overview(x,y,w) end
     if S.page==2 then return render_player(x,y,w) end
@@ -678,7 +702,7 @@ local function render_other(x,y,w)
                 label(px,py+105,'Backup includes appearance, window and preferences.',15,C.muted,false,pw)
                 label(px,py+139,'Does not alter saved outfits or vehicle designs.',15,C.muted,false,pw)
                 label(px,py+230,S.trace.enabled and 'Crash trace: active (config folder)' or 'Crash trace: file unavailable',14,S.trace.enabled and C.green or C.warn,false,pw)
-                label(px,py+253,'ui_crash_trace.log / .previous.log',14,C.dim,false,pw)
+                label(px,py+253,'log.txt / log.previous.txt',14,C.dim,false,pw)
                 button('settings:trace_mark',px,py+278,pw,34,'Write trace marker',function() S.trace.event('MARKER','manual diagnostic marker');note('Trace marker requested') end)
                 button('settings:clearlog',px,py+184,pw,34,'Clear event history',function()S.event_log={};log_page=1 end)
             end)
@@ -785,7 +809,7 @@ local function draw_popup()
         local i=p.matches[j]; local yy=y+44+(j-first)*34
         local over=hit('option'..i,x+6,yy,w-12,32,function() p.set(i); S.popup=nil; S.focus=p.id end)
         local chosen=i==selected; local hot=active('option'..i,over)
-        rounded(x+6,yy,w-12,32,5,chosen and mix(C.button,C.accent,.38) or hot and C.hover or C.field)
+        soft_surface(x+6,yy,w-12,32,chosen and mix(C.button,C.accent,.38) or hot and C.hover or C.field)
         if chosen then fill(x+8,yy+5,3,22,C.accent) end
         label(x+17,yy+16,tostring(p.items[i]),16,C.white,false,w-58)
         if chosen then label(x+w-24,yy+16,'*',18,C.green,true) end
@@ -830,8 +854,8 @@ local function window_gradient(x,y,w,h,r)
      
     local top=mix(C.top,C.panel,.22)
     local bottom=mix(C.bottom,C.panel,.65)
-    if not chrome_surface(x,y,w,h,r,top,bottom,12) then
-        gradient(x,y,w,h,r,top,bottom,12)
+    if not chrome_surface(x,y,w,h,r,top,bottom,8) then
+        gradient(x,y,w,h,r,top,bottom,8)
     end
 end
 local function render()
@@ -867,7 +891,7 @@ local function render()
         local x=22+(i-1)*11
         local smooth=S.render_tier<2 and sprite_ready('mpinventory')
         if smooth then
-            local samples=S.page==1 and 6 or 10
+            local samples=6
             for j=0,samples do
                 local t=j/samples
                 if not circle_sprite(x+12*t,39-20*t,3.8,col) then smooth=false;break end
@@ -885,7 +909,7 @@ local function render()
     button('close',W-50,15,36,36,'X',function() Input.set_visible(false) end)
     for position,i in ipairs(nav_order) do
         local name=pages[i]
-        local yy=76+(position-1)*54
+        local yy=76+(position-1)*math.min(53,(H-128)/#nav_order)
         local hot=hit('nav'..i,14,yy,56,52,function() change_page(i) end)
         local nav_hot=active('nav'..i,hot)
         local fade=hover_amount('nav'..i,nav_hot)
@@ -903,7 +927,7 @@ local function render()
     local top=76
     framed(x,top,w,41,7,C.header,C.border)
     label(x+15,top+20,'AuroraUI  /  '..pages[S.page],22,C.white,false,w*.56,4)
-    local header_status=S.page==1 and (S.overview_report_status or 'LOADING REPORTS') or S.page==4 and (S.business_report_ok==true and 'BUSINESS MANAGER' or 'BUSINESS REPORTS') or ({[2]='PLAYER',[3]='VEHICLES',[6]='HEIST MANAGER',[7]='CASINO TOOLS',[8]='ONLINE UTILITIES',[9]='PREFERENCES',[10]='WORLD CATALOGUE',[11]='RECORDS & TOOLS',[12]='FEATURE FINDER'})[S.page] or 'READY'
+    local header_status=S.page==1 and (S.overview_report_status or 'LOADING REPORTS') or S.page==4 and (S.business_report_ok==true and 'BUSINESS MANAGER' or 'BUSINESS REPORTS') or ({[2]='PLAYER',[3]='VEHICLES',[6]='HEIST MANAGER',[7]='CASINO TOOLS',[8]='ONLINE UTILITIES',[9]='PREFERENCES',[10]='WORLD CATALOGUE',[11]='RECORDS & TOOLS',[12]='FEATURE FINDER',[13]='CREDITS'})[S.page] or 'READY'
     local header_color=S.page==1 and not S.overview_report_ok and C.warn or C.green
     if S.page==8 and online_runtime and online_runtime.session then
         local st=online_runtime.session
@@ -926,9 +950,10 @@ local function render()
     S.scroll=clamp(S.scroll,0,math.max(S.max_scroll,total-area,0))
     V.clip=S.view
     local extent
+    S.panel_bottom=nil
     S.trace.stage('RENDER CONTENT',pages[S.page])
     if S.page==6 then extent=render_heists(x,top-S.scroll,w-12) else extent=render_other(x,top-S.scroll,w-12) end
-    total=math.max(total,type(extent)=='number' and extent or 0)
+    total=math.max(total,type(extent)=='number' and extent or 0,S.panel_bottom and (S.panel_bottom-top+S.scroll+8) or 0)
     for _,t in ipairs(S.navitems) do if t.zone=='content' then total=math.max(total,t.y+t.h-top+S.scroll+8) end end
     S.max_scroll=math.max(0,total-area); S.scroll=clamp(S.scroll,0,S.max_scroll)
     local pending=S.nav_pending
@@ -946,7 +971,7 @@ local function render()
     fill(x,H-40,w,1,C.border)
     label(x,H-22,(S.page==1 and S.overview_footer and (S.status=='Ready' or S.status=='Overview') and S.overview_footer) or S.status,16,C.muted,false,w*.54)
     if S.hover_name and S.hover_name~=pages[S.page] then label(x+w*.62,H-22,'Open '..S.hover_name,14,C.dim,true,w*.20) end
-    label(x+w-110,H-22,'v2.0 Native HUD',15,C.muted,true,220)
+    label(x+w-122,H-22,S.version,15,C.muted,true,220)
     S.hover_name=nil
     S.trace.stage('RENDER MODAL',S.popup and S.popup.id or (S.name_editor and 'editor' or 'none'))
     draw_popup()
@@ -980,6 +1005,10 @@ local function render()
     S.peak_sprites=math.max(S.peak_sprites,S.sprite_count)
     S.counting=false
     S.last_draw={sprites=S.sprite_count,rects=S.rect_count,text=S.text_count}
+    local draw_limits=S.page==1 and budget.overview_limits or budget.limits
+    if S.last_draw.rects+S.last_draw.sprites>draw_limits.combined or S.last_draw.sprites>draw_limits.sprites or S.last_draw.rects>draw_limits.rects or S.last_draw.text>draw_limits.text then
+        S.trace.stage('UI DRAW PRESSURE',('sprites=%d rects=%d text=%d approx_text_natives=%d'):format(S.sprite_count,S.rect_count,S.text_count,S.text_count*7))
+    end
     S.draw_peaks=budget.peaks(S.draw_peaks,S.last_draw)
     budget.observe(profile,S.last_draw,S.render_tier,tier_floor,S.page==1 and budget.overview_limits or budget.limits)
 end
@@ -1038,7 +1067,7 @@ local function capture()
     Input.hide_game_hud()
     if not complete and not Input.capture_warned then
         Input.capture_warned=true
-        read(g_logger.log_info,'['..NAME..'] Full input capture unavailable on this host')
+        log('Full input capture unavailable on this host')
     end
     Input.captured=complete
     return complete
@@ -1267,43 +1296,96 @@ local function draw_order(order)
     local f=(GRAPHICS and GRAPHICS.SET_SCRIPT_GFX_DRAW_ORDER) or (UI and UI.SET_SCRIPT_GFX_DRAW_ORDER)
     if type(f)=='function' then read(f,order) end
 end
+ 
+S.background=require('auroraui_enhanced.lib.scheduler').new{budget=1,report=function(name,err)
+    S.trace.event('WORKER ERROR',name..' | '..tostring(err)); log('Worker stopped: '..name..' | '..tostring(err))
+end}
+S.gui_pending={}
+function S.callbacks_open() return not S.stopping and not S.unload_requested end
+function S.start_workers()
+    local function worker(name,fn,delay,on_error)
+        assert(S.background.spawn(name,function()
+            while true do
+                local now=read(g_os and g_os.time_ms)
+                if type(now)=='number' and now==now and math.abs(now)<math.huge then
+                    local good,err=pcall(fn,now)
+                    if not good then
+                        if on_error then local clean,why=pcall(on_error);if not clean then log(name..' cleanup: '..tostring(why)) end end
+                        error(err,0)
+                    end
+                end
+                coroutine.yield(delay or 0)
+            end
+        end))
+    end
+    if world_runtime then worker('object-studio',world_runtime.tick,0) end
+    worker('business-automation',factory_auto.tick,0,factory_auto.stop_all)
+    worker('business-notifications',business_prefs.tick,250)
+end
+function S.begin_unload()
+    S.stopping=true;S.unload_requested=false;S.gui_pending={}
+    set_visible(false);S.hits={};S.focusables={};S.navitems={}
+    S.background.seal();S.background.kill_all()
+    local stages={{'notifications',function() notices.clear() end}}
+     
+    stages[#stages+1]={'player',function() return player_runtime.shutdown() end}
+    stages[#stages+1]={'vehicle',function() return vehicle_runtime.shutdown() end}
+    stages[#stages+1]={'online',function() if online_runtime and online_runtime.shutdown then return online_runtime.shutdown() end end}
+    stages[#stages+1]={'businesses',function(step) return factory_auto.stop_all('Unload',step) end}
+    stages[#stages+1]={'casino',function() if casino_runtime and casino_runtime.shutdown then return casino_runtime.shutdown() end end}
+    local keys={};for k,h in pairs(helpers) do if h.shutdown then keys[#keys+1]=k end end
+    table.sort(keys,function(a,b) return tostring(a)<tostring(b) end)
+    for _,k in ipairs(keys) do local h=helpers[k];stages[#stages+1]={'heist '..tostring(h.title or k),function() return h.shutdown() end} end
+    if world_runtime then stages[#stages+1]={'objects',function(step) return world_runtime.shutdown(step) end} end
+    stages[#stages+1]={'textures',function(step) return sprite_release(step) end}
+    S.shutdown=require('auroraui_enhanced.lib.shutdown').new(stages,function(event,detail) S.trace.event(event,detail);if event=='UNLOAD STAGE FAILED' then log(detail) end end,function()
+        log('Unloading AuroraUI');S.trace.event('SESSION END','unload');return g_lua.unregister()
+    end)
+    S.shutdown.begin()
+end
 local function setup()
     g_gui.add_submenu('Lua Options',NAME); g_util.yield()
-    g_gui.add_button(NAME,'Open / Close AuroraUI',function() if not S.stopping then set_visible(not S.visible) end end); g_util.yield()
-    g_gui.add_button(NAME,'Unload AuroraUI',function() S.unload_requested=true end); g_util.yield()
-    g_gui.add_toggle(NAME,'Native Sprites',S.sprites,'Use built-in game textures; disable to use drawn icons.',function(v) set_sprites(yes(v)) end); g_util.yield()
-    g_gui.add_toggle(NAME,'Debug Logging',false,'Enable console diagnostics and more frequent UI trace samples.',function(v) S.debug=yes(v) end); g_util.yield()
+    g_gui.add_button(NAME,'Open / Close AuroraUI',function() if S.callbacks_open() then S.gui_pending.toggle=not S.gui_pending.toggle end end); g_util.yield()
+    g_gui.add_button(NAME,'Unload AuroraUI',function() if S.callbacks_open() then S.unload_requested=true end end); g_util.yield()
+    g_gui.add_toggle(NAME,'Native Sprites',S.sprites,'Use built-in game textures; disable to use drawn icons.',function(v) if S.callbacks_open() then S.gui_pending.sprites=yes(v) end end); g_util.yield()
+    g_gui.add_toggle(NAME,'Debug Logging',S.debug,'Enable console diagnostics and more frequent UI trace samples.',function(v) if S.callbacks_open() then S.gui_pending.debug=yes(v) end end); g_util.yield()
 end
-local ok,e=S.trace.guard('setup',setup); if not ok then log(e); S.stopping=true end
+local ok,e=S.trace.guard('setup',setup); if not ok then log(e); S.unload_requested=true end
+if ok and not S.unload_requested then local good,why=pcall(S.start_workers);if not good then log('Worker setup: '..tostring(why));S.unload_requested=true end end
 while true do
-     
-    if S.unload_requested then
-        S.unload_requested=false; set_visible(false); S.stopping=true; S.hits={}; S.focusables={}
-        notices.clear()
-        if world_runtime then local good,done=pcall(world_runtime.shutdown);if not good or not done then log('Object cleanup not fully verified: '..tostring(done)) end end
-        for _,runtime in ipairs({casino_runtime,online_runtime}) do if runtime.shutdown then local clean,err=pcall(runtime.shutdown); if not clean then read(g_logger.log_info,'['..NAME..'] Page cleanup: '..tostring(err)) end end end
-        local stopped,stop_error=pcall(factory_auto.stop_all)
-        if not stopped then read(g_logger.log_info,'['..NAME..'] Business cleanup: '..tostring(stop_error)) end
-        for _,runtime in ipairs({player_runtime,vehicle_runtime}) do local clean,err=pcall(runtime.shutdown); if not clean then read(g_logger.log_info,'['..NAME..'] Player/Vehicle cleanup: '..tostring(err)) end end
-        for _,h in pairs(helpers) do if h.shutdown then local clean,err=pcall(h.shutdown); if not clean then read(g_logger.log_info,'['..NAME..'] '..h.title..' cleanup: '..tostring(err)) end end end
-        sprite_release(); S.trace.event('SESSION END','unload'); log('Unloading AuroraUI'); g_lua.unregister()
-    elseif ok and not S.stopping then
+    if S.unload_requested and not S.stopping then
+        S.begin_unload()
+    elseif S.stopping then
+        if S.shutdown then S.shutdown.tick() end
+    elseif ok then
+        local pending=S.gui_pending;S.gui_pending={}
+        if pending.toggle then set_visible(not S.visible) end
+        if pending.sprites~=nil then set_sprites(pending.sprites) end
+        if pending.debug~=nil then S.debug=pending.debug end
         local now=read(g_os and g_os.time_ms)
-        if world_runtime and type(now)=="number" then world_runtime.tick(now) end
-        if type(now)=='number' then for _,runtime in ipairs({player_runtime,vehicle_runtime}) do local good,err=pcall(runtime.tick,now); if not good then pcall(runtime.shutdown); read(g_logger.log_info,'['..NAME..'] Player/Vehicle tick: '..tostring(err)) end end end
-        if type(now)=='number' then local pref_ok,pref_err=pcall(business_prefs.tick,now);if not pref_ok then S.trace.event('BUSINESS PREFERENCES ERROR',tostring(pref_err)) end end
-        local auto_ok,auto_err=pcall(factory_auto.tick,now); if not auto_ok then S.trace.event('BUSINESS TICK ERROR',auto_err); local stopped,why=pcall(factory_auto.stop_all); log(auto_err); if not stopped then read(g_logger.log_info,'['..NAME..'] Business cleanup: '..tostring(why)) end end
-        if type(now)=='number' then for _,h in pairs(helpers) do if h.tick then local tick_ok,tick_err=pcall(h.tick,now); if not tick_ok then S.trace.event('HEIST TICK ERROR',h.id..' | '..tostring(tick_err)); h.last='Automation error: '..tostring(tick_err); local clean,err=pcall(h.shutdown); if not clean then log(h.title..' cleanup: '..tostring(err)) end end end end end
+        if type(now)=='number' and now==now and math.abs(now)<math.huge then
+             
+             
+            S.background.tick(now)
+            if casino_runtime and casino_runtime.tick then local good,err=pcall(casino_runtime.tick,now); if not good then S.trace.event("CASINO TICK ERROR",tostring(err)) end end
+            if online_runtime then local good,err=pcall(online_runtime.tick,now); if not good then pcall(online_runtime.magnet.shutdown); S.trace.event('LOBBY MAGNET ERROR',tostring(err)) end end
+            for _,runtime in ipairs({player_runtime,vehicle_runtime}) do local good,err=pcall(runtime.tick,now); if not good then pcall(runtime.shutdown); log('Player/Vehicle tick: '..tostring(err)) end end
+            for _,h in pairs(helpers) do if h.tick then local tick_ok,tick_err=pcall(h.tick,now); if not tick_ok then S.trace.event('HEIST TICK ERROR',h.id..' | '..tostring(tick_err)); h.last='Automation error: '..tostring(tick_err); local clean,err=pcall(h.shutdown); if not clean then log(h.title..' cleanup: '..tostring(err)) end end end end
+        else
+             
+            if not S.clock_failed then S.clock_failed=true;local good,err=pcall(factory_auto.stop_all,'Clock unavailable');if not good then log(err) end end
+        end
+        if type(now)=='number' and now==now and math.abs(now)<math.huge then S.clock_failed=false end
         if S.visible then S.trace.sample(table.concat({pages[S.page] or '?',S.popup and S.popup.id or (S.name_editor and 'editor' or 'page'),tostring(S.focus or '-'),tostring(S.render_tier or '-'),Input.controller and 'pad' or S.keyboard_mode and 'keys' or 'mouse'},' | '),S.debug); S.trace.stage('INPUT BEGIN',pages[S.page]) end
         local good,err=S.trace.guard('input',poll)
         S.trace.stage('INPUT END',good and 'ok' or 'failed')
-        if not good then S.status='Input error - menu hotkey to retry'; if not S.input_error then read(g_logger.log_info,'['..NAME..'] Input: '..tostring(err)); S.input_error=true end else S.input_error=false end
+        if not good then S.status='Input error - menu hotkey to retry'; if not S.input_error then log('Input: '..tostring(err)); S.input_error=true end else S.input_error=false end
         if good and not S.drag then save_config(false) end
         if S.visible then
             if not S.trace.sampling then S.trace.sample(table.concat({pages[S.page] or '?',S.popup and S.popup.id or (S.name_editor and 'editor' or 'page'),tostring(S.focus or '-'),tostring(S.render_tier or '-'),Input.controller and 'pad' or S.keyboard_mode and 'keys' or 'mouse'},' | '),S.debug) end
             draw_order(7); good,err=S.trace.guard('render',render); draw_order(4)
             S.trace.finish(good and ('sprites=%d rects=%d text=%d combined=%d tier=%s'):format(S.sprite_count,S.rect_count,S.text_count,S.sprite_count+S.rect_count,budget.names[(S.render_tier or 0)+1]) or 'render failed')
-            if not good then S.counting=false; set_visible(false); read(g_logger.log_info,'['..NAME..'] Render: '..tostring(err)) end
+            if not good then S.counting=false; set_visible(false); log('Render: '..tostring(err)) end
         elseif S.trace.sampling then S.trace.finish('menu closed') end
         if not S.visible and vehicle_runtime.speedometer and not yes(read(function() return native_registry.call('HUD.IS_PAUSE_MENU_ACTIVE') end)) and not yes(read(function() return native_registry.call('CAMERA.IS_SCREEN_FADING_OUT') end)) and not yes(read(function() return native_registry.call('CAMERA.IS_SCREEN_FADED_OUT') end)) then
             local speed_ok,speed,maximum,engine=pcall(vehicle_runtime.speed)
@@ -1344,7 +1426,7 @@ while true do
             draw_order(7)
             local n_ok,n_err=S.trace.guard('notifications',notices.draw,toast_now,aspect,area,S.animations,S.popup~=nil or S.name_editor~=nil)
             draw_order(4)
-            if not n_ok then notices.clear(); S.notifications=false; read(g_logger.log_info,'['..NAME..'] Notifications disabled: '..tostring(n_err)) end
+            if not n_ok then notices.clear(); S.notifications=false; log('Notifications disabled: '..tostring(n_err)) end
         end
     end
     g_util.yield()

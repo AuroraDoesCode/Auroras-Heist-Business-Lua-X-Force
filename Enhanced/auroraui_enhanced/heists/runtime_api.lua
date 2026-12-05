@@ -199,11 +199,28 @@ function visual.script_thread_count(hash)
         local n=read(f,hash)
         if number(n) and n%1==0 and n>=0 then return n end
     end
-    local n=query(wrapper)
-    if n~=nil then return n,'wrapper' end
-    n=query(native)
-    if n~=nil then return n,'registry' end
-    return nil,'thread query unavailable'
+    local w=query(wrapper)
+    if w and w>0 then return w,'wrapper' end
+    local n=query(native)
+    if n and n>0 then
+        if w==0 then trace.detail('SCRIPT QUERY DISAGREEMENT',string.format('hash=%s wrapper=0 registry=%d',tostring(hash),n)) end
+        return n,'registry'
+    end
+     
+    local h=math.tointeger(hash)
+    if h then
+        local alt=h>=0x80000000 and h<=0xffffffff and h-0x100000000 or h<0 and h>=-0x80000000 and h+0x100000000 or nil
+        if alt then
+            local v=read(wrapper,alt)
+            if number(v) and v%1==0 and v>0 then
+                trace.detail('SCRIPT HASH FALLBACK',string.format('hash=%s alternate=%s count=%d',tostring(hash),tostring(alt),v))
+                return v,'alternate hash wrapper'
+            end
+        end
+    end
+    if w~=nil then return w,'wrapper='..w..' registry='..tostring(n) end
+    if n~=nil then return n,'registry='..n end
+    return nil,'thread query unavailable' 
 end
 function visual.script_running(hash)
     local n=visual.script_thread_count(hash)

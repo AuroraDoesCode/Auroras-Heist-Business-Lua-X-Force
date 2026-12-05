@@ -4,7 +4,7 @@ local designs=require('auroraui_enhanced.pages.vehicle_designs')
 return function(S,ui,root)
  local r=R.new(ui.note); local Advanced=require('auroraui_enhanced.vehicles.advanced'); r.speed=Advanced.speed; local live=Advanced.new(root); local paints=require('auroraui_enhanced.vehicles.paints'); local design=designs(S,ui,root)
  local panel,dropdown,button,label,toggle,C=ui.panel,ui.dropdown,ui.button,ui.label,ui.toggle,ui.C
- local tabs={'Spawner','Tuning','Personal Vehicle','Information','Speedometer','Presets','Driving'}; local main=1; local drive_page=require('auroraui_enhanced.expansion.pages').driving(S,ui,r)
+ local tabs={'Spawner','Tuning','Personal Vehicle','Information','Speedometer','Presets','Driving','Body controls'}; local main=1; local drive_page=require('auroraui_enhanced.expansion.pages').driving(S,ui,r)
  local tuning_tabs={'Performance','Bodywork & wheels','Paint & glass','Paint library','Lighting','Extras & finish'}; local tuning_pages={10,3,2,7,4,8}; local tuning=1
  local presets={'Live tuning','Saved designs'}; local preset=1
  local performance={{11,'Engine'},{12,'Brakes'},{13,'Transmission'},{15,'Suspension'},{16,'Armour'}}; local perf_cache={}
@@ -46,9 +46,28 @@ return function(S,ui,root)
   active_part=part; local ok,data=pcall(Parts.options,v,part); if not ok then parts_error=tostring(data); count=nil; return end
    count=part.count; modnames=data.items; modindex=data.selected
  end
+ local door,window,lights=1,1,1
  local function render(x,y,w)
   if S.route then local d=S.route;if d.group=="vehicle" then main=d.index;S.route=nil;reset_selection();invalidate_parts() elseif d.group=="tuning" then main=2;tuning=d.index;S.route=nil;reset_selection();invalidate_parts() elseif d.group=="drive" then main=7;reset_selection() end end
   local bw=(w-6*(#tabs-1))/#tabs; for i,name in ipairs(tabs) do local k=i; button('vehicle:tab'..i,x+(i-1)*(bw+6),y,bw,36,name,function() main=k; reset_selection(); invalidate_parts() end,main==i) end
+  if main==8 then
+   local ok,v=pcall(R.current); if not ok then panel(x,y+48,w,180,"Current vehicle required",function(px,py,pw)label(px,py+18,"Enter driver seat",18,C.white,false,pw)end);return 536 end
+   local lw=(w-12)/2; local rx=x+lw+12;local yy=y+48
+   panel(x,yy,lw,400,"Doors & windows",function(px,py,pw)
+    field("door",px,py,pw,"Door",{"Front left","Front right","Rear left","Rear right","Bonnet","Boot"},function()return door end,function(k)door=k end)
+    local function door_action(open) r.run(function() assert(R.get(v,"GET_IS_DOOR_VALID",door-1)==true,"Door unavailable"); if open then R.apply(v,"SET_VEHICLE_DOOR_OPEN",door-1,false,false) else R.apply(v,"SET_VEHICLE_DOOR_SHUT",door-1,false) end end)end
+    local bw=(pw-8)/2;button("vehicle:dooropen",px,py+66,bw,36,"Open door",function()door_action(true)end);button("vehicle:doorshut",px+bw+8,py+66,bw,36,"Close door",function()door_action(false)end)
+    field("window",px,py+114,pw,"Window",{"Front left","Front right","Rear left","Rear right"},function()return window end,function(k)window=k end)
+    button("vehicle:windowdown",px,py+180,bw,36,"Lower window",function()apply(v,"ROLL_DOWN_WINDOW",window-1)end);button("vehicle:windowup",px+bw+8,py+180,bw,36,"Raise window",function()apply(v,"ROLL_UP_WINDOW",window-1)end)
+    button("vehicle:fixwindow",px,py+222,pw,36,"Repair selected window",function()apply(v,"FIX_VEHICLE_WINDOW",window-1)end)
+   end)
+   panel(rx,yy,lw,400,"Condition & lights",function(px,py,pw)
+    local actions={{"Repair engine","SET_VEHICLE_ENGINE_HEALTH",1000.0},{"Repair body health","SET_VEHICLE_BODY_HEALTH",1000.0},{"Repair fuel tank","SET_VEHICLE_PETROL_TANK_HEALTH",1000.0},{"Repair deformation","SET_VEHICLE_DEFORMATION_FIXED"},{"Set on ground","SET_VEHICLE_ON_GROUND_PROPERLY",5.0}}
+    for i,t in ipairs(actions)do local item=t;button("vehicle:condition"..i,px,py+(i-1)*40,pw,34,item[1],function()apply(v,item[2],table.unpack(item,3))end)end
+    field("lightsmode",px,py+206,pw,"Lights mode",{"Automatic","Off","On"},function()return lights end,function(k)lights=k end)
+    button("vehicle:lightsmodeapply",px,py+270,pw,36,"Apply lights",function()apply(v,"SET_VEHICLE_LIGHTS",lights-1)end)
+   end);return 536
+  end
   if main==7 then drive_page(x,y+48,w); return 536 end
   local tab=main==1 and 1 or main==2 and tuning_pages[tuning] or main==3 and 11 or main==4 and 6 or main==5 and 12 or (preset==1 and 9 or 5)
   local yy=y+48; local left=(w-12)*.55; local right=w-left-12
@@ -181,7 +200,7 @@ return function(S,ui,root)
     button('vehicle:applyneon',px,py+236,pw,38,'Apply neon colour',function() apply(v,'SET_VEHICLE_NEON_LIGHTS_COLOR',table.unpack(colors[neon])) end,true)
    end)
   elseif tab==6 then
-   panel(x,yy,left,320,'Current vehicle information',function(px,py,pw)
+   panel(x,yy,left,390,'Current vehicle information',function(px,py,pw)
     local ok,d=pcall(Advanced.report,v); if not ok then label(px,py+15,'Vehicle unavailable',16,C.warn,false,pw); return end
     label(px,py+14,'Model: '..tostring(d.model),17,C.white,false,pw)
     label(px,py+55,type(d.speed)=='number' and string.format('Speed: %.0f km/h / %.0f mph',d.speed*3.6,d.speed*2.23694) or 'Speed unavailable',19,C.white,false,pw)
@@ -189,11 +208,14 @@ return function(S,ui,root)
     label(px,py+142,'Body: '..tostring(d.body or 'Unavailable'),17,C.muted,false,pw)
     label(px,py+184,type(d.max)=='number' and string.format('Estimated top speed: %.0f km/h',d.max*3.6) or 'Top speed unavailable',15,C.muted,false,pw)
    end)
-   panel(x+left+12,yy,right,320,'Maintenance',function(px,py,pw)
+   panel(x+left+12,yy,right,390,'Maintenance',function(px,py,pw)
     button('vehicle:repair',px,py,pw,38,'Repair current vehicle',function() apply(v,'SET_VEHICLE_FIXED') end,true)
     button('vehicle:engine',px,py+48,pw,38,'Start engine',function() apply(v,'SET_VEHICLE_ENGINE_ON',true,true,false) end)
     button('vehicle:upgrade',px,py+96,pw,38,'Apply Max Upgrades',function() if r.run(function() Advanced.upgrade(v) end) then ui.note('Performance upgrades applied','success') end end)
-    button('vehicle:gaugegoto',px,py+152,pw,36,'Speedometer settings',function() main=5;reset_selection() end)
+    button('vehicle:engineoff',px,py+144,pw,36,'Stop engine',function() apply(v,'SET_VEHICLE_ENGINE_ON',false,true,true) end)
+    button('vehicle:clean',px,py+186,pw,36,'Wash vehicle',function() apply(v,'SET_VEHICLE_DIRT_LEVEL',0.0) end)
+    button('vehicle:dirty',px,py+228,pw,36,'Dirty vehicle',function() apply(v,'SET_VEHICLE_DIRT_LEVEL',15.0) end)
+    button('vehicle:gaugegoto',px,py+270,pw,36,'Speedometer settings',function() main=5;reset_selection() end)
    end)
   elseif tab==7 then
    panel(x,yy,left,390,'Manufacturer paint library',function(px,py,pw)

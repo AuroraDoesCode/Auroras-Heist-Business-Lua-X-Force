@@ -3,7 +3,7 @@ local catalog=require('auroraui_enhanced.player.catalog')
 local AC=require('auroraui_enhanced.player.appearance_catalog')
 local AP=require('auroraui_enhanced.player.appearance_presets')
 return function(S,ui,root)
- local r=R.new(ui.note); local basic=require('auroraui_enhanced.player.basic').new(ui.note); local character=require('auroraui_enhanced.player.character').new(r,basic,root,ui.note); local utilities=require('auroraui_enhanced.player.utilities').new(r,character,ui.note); r.utilities=utilities; local oldtick,oldshutdown=r.tick,r.shutdown; r.tick=function(now) oldtick(now); basic.tick(now); utilities.tick(now); character.tick(now) end; r.shutdown=function() local errors={}; for _,f in ipairs({character.cancel,character.revert_preview,utilities.stop,basic.stop,oldshutdown}) do local ok,e=pcall(f); if not ok then errors[#errors+1]=tostring(e) end end; assert(#errors==0,table.concat(errors,'; ')) end; r.character=character; r.basic=basic; local panel,button,dropdown,label,C=ui.panel,ui.button,ui.dropdown,ui.label,ui.C
+ local r=R.new(ui.note); local basic=require('auroraui_enhanced.player.basic').new(ui.note); local character=require('auroraui_enhanced.player.character').new(r,basic,root,ui.note); local utilities=require('auroraui_enhanced.player.utilities').new(r,character,ui.note); r.utilities=utilities; local transaction_errors=require('auroraui_enhanced.player.transaction_errors').new(ui.note); r.transaction_errors=transaction_errors; local oldtick,oldshutdown=r.tick,r.shutdown; r.tick=function(now) transaction_errors.tick(now); oldtick(now); basic.tick(now); utilities.tick(now); character.tick(now) end; r.shutdown=function() local errors={}; for _,f in ipairs({transaction_errors.stop,character.cancel,character.revert_preview,utilities.stop,basic.stop,oldshutdown}) do local ok,e=pcall(f); if not ok then errors[#errors+1]=tostring(e) end end; assert(#errors==0,table.concat(errors,'; ')) end; r.character=character; r.basic=basic; local panel,button,dropdown,label,C=ui.panel,ui.button,ui.dropdown,ui.label,ui.C
  local appearance=AP.new(character,root,ui.note)
  local tick_before_appearance,shutdown_before_appearance,request_before_appearance=r.tick,r.shutdown,character.request
  r.tick=function(now) tick_before_appearance(now); appearance.tick(now) end
@@ -27,6 +27,7 @@ return function(S,ui,root)
  local function select_tab(target)
   for i,c in ipairs(categories) do for _,v in ipairs(c[2]) do if v==target then category=i; tab=v; last_tabs[i]=v; S.popup=nil; S.scroll=0; S.focus=nil; return end end end
  end
+ local wanted_level=1
  local function render(x,y,w)
   if S.route and S.route.group=="player" then local target=S.route.index; S.route=nil; for i,c in ipairs(categories)do for _,v in ipairs(c[2])do if v==target then category=i;tab=v;last_tabs[i]=v end end end end
   local bw=(w-24)/5; for i,c in ipairs(categories) do local k=i; button('player:category'..i,x+(i-1)*(bw+6),y,bw,36,c[1],function() select_tab(last_tabs[k]) end,category==i) end
@@ -154,9 +155,15 @@ return function(S,ui,root)
     end
    end)
   elseif tab==6 then
-   panel(x,yy,left,320,'Basic controls',function(px,py,pw)
-    for i,a in ipairs({{'god','God mode'},{'wanted','Never wanted'}}) do local k=a[1]; ui.toggle('player:basic:'..k,px,py+(i-1)*42,pw,a[2],function() return basic.enabled[k]==true end,function(v) r.run(function() assert(not character.pending,'Model loading'); basic.set(k,v) end) end) end
-    for i,a in ipairs({{'Restore health',basic.health},{'Restore armour',basic.armour},{'Clear wanted level',basic.clear_wanted},{'Disable player toggles',basic.stop}}) do button('player:basic:action'..i,px,py+88+(i-1)*40,pw,34,a[1],function() r.run(a[2]) end) end
+   panel(x,yy,left,390,'Basic controls',function(px,py,pw)
+    for i,a in ipairs({{'god','God mode'},{'wanted','Never wanted'},{'stamina','Infinite stamina'},{'ragdoll','Prevent ragdoll'}}) do local k=a[1]; ui.toggle('player:basic:'..k,px,py+(i-1)*42,pw,a[2],function() return basic.enabled[k]==true end,function(v) r.run(function() assert(not character.pending,'Model loading'); basic.set(k,v) end) end) end
+    for i,a in ipairs({{'Restore health',basic.health},{'Restore armour',basic.armour},{'Clear wanted level',basic.clear_wanted},{'Disable player toggles',basic.stop}}) do button('player:basic:action'..i,px,py+172+(i-1)*40,pw,34,a[1],function() r.run(a[2]) end) end
+   end)
+   panel(x+left+12,yy,right,390,'Character quick actions',function(px,py,pw)
+    label(px,py+10,'Wanted level',15,C.muted,false,pw)
+    dropdown('player:basic:wantedlevel',px,py+22,pw,{'0 stars','1 star','2 stars','3 stars','4 stars','5 stars'},function()return wanted_level end,function(v)wanted_level=v end)
+    button('player:basic:applywanted',px,py+66,pw,36,'Apply wanted level',function() r.run(function()basic.wanted_level(wanted_level-1)end)end)
+    for i,item in ipairs({{'Refill stamina',basic.stamina},{'Clean character',basic.clean},{'Wet appearance',function()basic.wet(true)end},{'Dry appearance',function()basic.wet(false)end}}) do local fn=item[2];button('player:basic:extra'..i,px,py+112+(i-1)*42,pw,36,item[1],function()r.run(fn)end)end
    end)
   elseif tab==7 then
    panel(x,yy,left,330,'Weapons & ammo',function(px,py,pw)
@@ -213,12 +220,15 @@ return function(S,ui,root)
    panel(x,yy,left,320,'Local utilities',function(px,py,pw)
     for i,a in ipairs({{'seat','Prevent automatic seat shuffle'},{'ragdoll','Quick ragdoll recovery'},{'radar','Hide radar'}}) do local k=a[1]; ui.toggle('player:utility:'..k,px,py+(i-1)*42,pw,a[2],function() return utilities.enabled[k]==true end,function(v) r.run(function() utilities.set(k,v) end) end) end
     button('player:utility:clear',px,py+138,pw,36,'Clear character tasks',function() r.run(utilities.clear_tasks) end)
-    button('player:utility:stop',px,py+184,pw,36,'Restore utility settings',function() r.run(utilities.stop) end)
+    button('player:utility:stop',px,py+184,pw,36,'Restore utility settings',function() r.run(function() transaction_errors.stop(); utilities.stop() end) end)
    end)
-   panel(x+left+12,yy,right,260,'Utility status',function(px,py,pw)
+   panel(x+left+12,yy,right,320,'Utility status',function(px,py,pw)
     label(px,py+14,'Self only; no historical offsets.',15,C.muted,false,pw)
     label(px,py+50,'Settings restore on disable / unload.',15,C.muted,false,pw)
     label(px,py+86,'Exit the vehicle before clearing tasks.',15,C.muted,false,pw)
+    ui.toggle('player:utility:transaction_errors',px,py+126,pw,'Block transaction errors',function() return transaction_errors.enabled end,function(v) r.run(function() if not S.stopping and not S.unload_requested then transaction_errors.set(v) end end) end)
+    label(px,py+174,transaction_errors.status,15,C.muted,false,pw)
+    label(px,py+207,'Local error flags only; no payout guarantee.',14,C.warn,false,pw)
    end)
   elseif tab==12 then
    local zones={'All regions','Torso','Head','Left arm','Right arm','Left leg','Right leg'}

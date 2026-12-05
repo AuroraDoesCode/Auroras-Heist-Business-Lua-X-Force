@@ -47,7 +47,7 @@ return function(note,trace)
     end)
      
      
-    local C={prize=1,slot_original=nil}
+    local C={prize=1,slot_original=nil,roulette=19,horse=1}
     local function player()
         assert(g_util.is_enhanced_version(), 'Enhanced only')
         assert(sale_monitor.session(), 'Stable online session required')
@@ -77,6 +77,17 @@ return function(note,trace)
         assert(SCRIPT.SET_LOCAL_I(joaat(n),i,v)~=false,'Casino local write rejected: '..i)
         assert(local_int(n,i)==v,'Casino local readback mismatch: '..i)
     end
+    local function batch(n,changes,check)
+        local previous={}; for i,f in ipairs(changes) do previous[i]=local_int(n,f[1]) end
+        if check then check() end
+        local applied=0
+        local ok,e=pcall(function() for i,f in ipairs(changes) do applied=i; put(n,f[1],f[2]) end end)
+        if not ok then
+            local safe=not check or pcall(check)
+            if safe then for i=applied,1,-1 do local f=changes[i]; pcall(function() if local_int(n,f[1])==f[2] then put(n,f[1],previous[i]) end end) end end
+            error(e,0)
+        end
+    end
     local function card_name(n)
         if not math.tointeger(n) or n<1 or n>52 then return 'Not dealt' end
         local ranks={[0]='King',[1]='Ace',[11]='Jack',[12]='Queen'}
@@ -99,7 +110,10 @@ return function(note,trace)
         local n='blackjack'; local b,t,count=bj(true)
          
         assert(count>=2,'Wait for the dealer hand to be dealt')
-        for _,f in ipairs({{1,11},{2,12},{3,13},{12,3}}) do put(n,b+f[1],f[2]) end
+        assert(count>=3,'Wait until dealer draws a third card; hand size is not modified')
+        assert(local_int(n,147+1515+1+t)==8,'Wait for the active dealer draw stage')
+        local changes={}; for i=1,count do changes[i]={b+i,({10,23,36,49})[(i-1)%4+1]} end
+        batch(n,changes,function() local bb,tt,cc=bj(true); assert(bb==b and tt==t and cc==count and local_int(n,147+1515+1+t)==8,'Dealer hand changed') end)
         log('Blackjack dealer hand write verified; table='..t)
         notify('Dealer bust requested; verify round result')
     end
@@ -112,6 +126,21 @@ return function(note,trace)
         local cards={}; if count==3 then for i=1,3 do cards[i]=card_name(local_int(n,hand+1+i)) end end
         return t,local_int(n,147+576+1+t),#cards>0 and table.concat(cards,', ') or 'Not dealt'
     end
+    local function poker_weak()
+        local n='three_card_poker'; local t,p=table_at(n,780,9,2,4,true)
+        local phase=147+576+1+t; local dealer=147+389+1+t*5; local hand=147+410+1+p*5
+        local function check()
+            local tt,pp=table_at(n,780,9,2,4,true); assert(tt==t and pp==p and local_int(n,phase)==9,'Wait for your play/fold decision')
+            assert(local_int(n,147+389)==4 and local_int(n,dealer)==3 and local_int(n,dealer+1)==3,'Dealer hand layout unavailable')
+            assert(local_int(n,147+410)==32 and local_int(n,hand)==3 and local_int(n,hand+1)==3,'Player hand layout unavailable')
+            local row=780+1+p*9; assert(local_int(n,row+3)>0 and (local_int(n,row)&((1<<1)|(1<<3)))==0,'Ante and undecided hand required')
+        end
+        check(); local used={}; for i=1,3 do local v=local_int(n,hand+1+i); Cards.rank(v); used[v]=true; Cards.rank(local_int(n,dealer+1+i)) end
+        local picked={}; for i=1,3 do local rank=({2,4,7})[i]; for j=0,3 do local v=rank+13*((i-1+j)%4); if not used[v] then picked[i]=v; break end end; assert(picked[i],'No unused dealer card') end
+        assert(not Cards.poker(picked).qualifies,'Dealer selection is not a weak hand')
+        local changes={}; for i=1,3 do changes[i]={dealer+1+i,picked[i]} end
+        batch(n,changes,check); log('Poker dealer hand updated; table='..t..' cards='..Cards.names(picked)); notify('Dealer low hand requested; play normally to verify')
+    end
     local function roulette(exclusive)
         local n='casinoroulette'; local t=table_at(n,155+1652,33,1,6,exclusive)
         local header=155+1357+153
@@ -119,6 +148,11 @@ return function(note,trace)
         local index=header+1+t; local v=local_int(n,index)
         assert(v>=0 and v<=37,'Unexpected roulette outcome')
         return index,t,v
+    end
+    local function roulette_selected()
+        local index,t=roulette(true); local v=C.roulette-1
+        put('casinoroulette',index,v)
+        log('Roulette selected result '..v..'; table='..t); notify('Selected pocket requested; verify spin')
     end
     local function roulette_red()
         local index,t=roulette(true)
@@ -151,7 +185,8 @@ return function(note,trace)
             local s=C.slot_original
             assert(s.machine==m and s.player==p and s.char==c,'Previous slot context changed; clear saved snapshot')
         else C.slot_original={fields=fields,machine=m,player=p,char=c} end
-        for _,f in ipairs(fields) do put(n,f[1],value) end
+        local changes={}; for i,f in ipairs(fields) do changes[i]={f[1],value} end
+        batch(n,changes,function() local _,mm,pp,cc=slot_layout(); assert(mm==m and pp==p and cc==c,'Slot context changed') end)
         C.slot_original.last=value
         log('Slots: '..#fields..' reel symbols set to '..value..'; machine='..m)
         notify('Slot reel write verified; spin normally to test')
@@ -162,7 +197,7 @@ return function(note,trace)
         assert(m==s.machine and p==s.player and c==s.char,'Original slot context no longer active')
         assert(s.last~=nil,'No completed reel write')
         for _,f in ipairs(fields) do assert(f[2]==s.last,'Reels changed since last write; refusing restore') end
-        for _,f in ipairs(s.fields) do put('casino_slots',f[1],f[2]) end
+        batch('casino_slots',s.fields,function() local _,mm,pp,cc=slot_layout(); assert(mm==m and pp==p and cc==c,'Slot context changed') end)
         C.slot_original=nil; notify('Original reel symbols restored')
     end
     local prizes={'Vehicle','Mystery','Cash','Chips','RP','Discount','Clothing','Random'}
@@ -173,16 +208,53 @@ return function(note,trace)
         local phase=local_int(n,311+45)
         assert(phase==9 or phase==10,'Wait until your wheel is spinning')
         local id=assert(prize_ids[C.prize==8 and math.random(1,7) or C.prize],'Invalid prize selection')
-        put(n,311+14,id); put(n,311+45,11)
+        batch(n,{{311+14,id},{311+45,11}},function() assert(local_int(n,148)==p and (local_int(n,311+45)==9 or local_int(n,311+45)==10),'Spin changed') end)
         log('Lucky Wheel prize '..id..' requested')
         notify('Wheel prize requested; verify reward')
     end
-    Menu.submenus(parent,{'Blackjack','Three Card Poker','Roulette','Slot machines','Lucky Wheel'})
+    local horse_base=245+628; local race=horse_base+129
+    local function horse_context()
+        local n='am_mp_casino'; local p,c=player(); local flags=local_int(n,race+1); local phase=local_int(n,race+2); local state=local_int(n,horse_base+191)
+        assert((flags&3)==2 and state>=6 and state<12,'Join a single-event Inside Track race')
+        assert(local_int(n,race+3)==6 and local_int(n,race+10)==6,'Unexpected race arrays')
+        local bet=local_int(n,horse_base+40+16); local chips=local_int(n,horse_base+40+17)
+        assert(bet>=0 and bet<6 and chips>0,'Place a single-event bet first')
+        return n,p,c,phase,bet
+    end
+    local function horse_apply()
+        local n,p,c,phase,bet=horse_context(); assert(phase==3,'Pre-race result generation window not active')
+        local winner=local_int(n,race+17); assert(winner>=0 and winner<6,'Race result not generated')
+        local times={}; local min,idx,max=math.huge,nil,0
+        for i=0,5 do local t=local_int(n,race+11+i); assert(t>0 and t<600000,'Invalid horse time'); times[i]=t; if t<min then min,idx=t,i end; max=math.max(max,t) end
+        assert(idx==winner and local_int(n,race+19)==max,'Race timing mismatch'); local desired=C.horse-1
+        assert(desired==bet,'Select the horse you bet on')
+        if desired~=winner then
+            assert(times[desired]>times[winner],'Ambiguous race time')
+            batch(n,{{race+11+desired,times[winner]},{race+11+winner,times[desired]},{race+17,desired}},function() local _,pp,cc,ph,b=horse_context(); assert(pp==p and cc==c and ph==3 and b==bet,'Race changed') end)
+        end
+        log('Single-event race winner requested before start; horse='..(desired+1)); notify('Single-event result requested; verify race normally')
+    end
+    function M.tick(now)
+        local arm=C.horse_arm; if not arm then return end
+        if now>=arm.deadline then C.horse_arm=nil; notify('Inside Track: no safe race window observed'); return end
+        if now<(arm.next or 0) then return end; arm.next=now+16
+        local ok,n,p,c,phase,bet=pcall(horse_context)
+        if not ok then if arm.seen then C.horse_arm=nil; notify('Inside Track: race context ended') end; return end
+        if p~=arm.player or c~=arm.char or bet~=C.horse-1 then C.horse_arm=nil; notify('Inside Track: bet/player changed'); return end
+        arm.seen=true
+        if phase==3 then C.horse_arm=nil; local good,e=pcall(horse_apply); if not good then log('Inside Track error: '..tostring(e)); notify(tostring(e)) end
+        elseif phase>=4 then C.horse_arm=nil; notify('Inside Track: missed pre-race window; no writes') end
+    end
+    Menu.submenus(parent,{'Blackjack','Three Card Poker','Roulette','Slot machines','Lucky Wheel','Inside Track'})
     Menu.button('Blackjack','Reveal Blackjack Dealer Card',function() local msg=bj_card(); notify('Dealer card: '..msg); log('Blackjack: '..msg) end)
     Menu.button('Blackjack','Force Dealer Bust',bj_bust)
     Menu.button('Three Card Poker','Read Poker Dealer Cards',function() local t,phase,cards=poker_info(); notify('Dealer: '..cards); log('Poker | table='..t..' | stage='..phase..' | dealer='..cards) end)
-    Menu.button('Three Card Poker','Poker Outcome Status',function() notify('Outcome controls disabled: shadow-hand layout mismatch') end)
+    Menu.button('Three Card Poker','Request low dealer hand',poker_weak)
+    local pockets={}; for i=0,36 do pockets[#pockets+1]=tostring(i) end; pockets[38]='00'
+    Menu.slider('Roulette','Pocket',pockets,function(i) C.roulette=i+1 end,function()return C.roulette end)
+    Menu.button('Roulette','Apply selected pocket',roulette_selected)
     Menu.button('Roulette','Force Red 18',roulette_red)
+    Menu.button('Roulette','Inspect current result',function() local _,t,v=roulette(false); notify('Table '..(t+1)..' | result '..(v==37 and '00' or v)) end)
     Menu.button('Slot machines','Rig Slot Machines',function() rig_slots(6) end)
     Menu.button('Slot machines','Lose Slot Machines',function() rig_slots(0) end)
     Menu.button('Slot machines','Restore Original Reels',restore_slots)
@@ -190,6 +262,10 @@ return function(note,trace)
     Menu.button('Slot machines','Inspect Reel Layout',function() local f,m=slot_layout(); log('Slots | machine='..m..' | verified symbols='..#f); notify('Slot layout read verified') end)
     Menu.slider('Lucky Wheel','Lucky Wheel Prize',prizes,function(i) C.prize=i+1 end,function() return C.prize end)
     Menu.button('Lucky Wheel','Apply Lucky Wheel Prize',wheel)
+    Menu.slider('Inside Track','Selected horse',{'Horse 1','Horse 2','Horse 3','Horse 4','Horse 5','Horse 6'},function(i) C.horse=i+1; C.horse_arm=nil end,function() return C.horse end)
+    Menu.button('Inside Track','Arm single-race result',function() local p,c=player(); C.horse_arm={player=p,char=c,deadline=A.now()+60000}; notify('Single-event result armed for 60 seconds; place matching bet') end)
+    Menu.button('Inside Track','Cancel armed result',function() C.horse_arm=nil; notify('Inside Track result cancelled') end)
+    Menu.button('Inside Track','Inspect single-event state',function() local n,_,_,phase,bet=horse_context(); notify('Phase '..phase..' | bet horse '..(bet+1)..' | result '..(local_int(n,race+17)+1)) end)
     Menu.button('Lucky Wheel','Inspect Wheel State',function() player(); local n='casino_lucky_wheel'; log('Wheel | spinner='..local_int(n,148)..' | prize='..local_int(n,311+14)..' | stage='..local_int(n,311+45)); notify('Wheel layout read verified') end)
 
     function M.run(row)
@@ -251,6 +327,10 @@ return function(note,trace)
             M.limit=math.tointeger(g_tunables.get_int(A.hash('VC_CASINO_CHIP_MAX_WIN_DAILY')))
         end)
         if not ok then event('ACCOUNT ERROR',err); M.balance=nil; M.winnings=nil; M.limit=nil; M.status=tostring(err):gsub('^.-:%d+: ',''); note(M.status,'warning') else event('ACCOUNT END','read stats'); M.status='Casino stats refreshed'; note(M.status,'success') end
+    end
+    function M.shutdown()
+        C.horse_arm=nil
+        if C.slot_original then local ok,e=pcall(restore_slots); if not ok then log('Slot restore skipped: '..tostring(e)) end; C.slot_original=nil end
     end
     return M
 end

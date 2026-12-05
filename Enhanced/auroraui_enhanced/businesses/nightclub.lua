@@ -41,7 +41,7 @@ function M.stop_all(reason) enabled=false;identity=nil;pending=nil;status=reason
 function M.tick(now)
  if not enabled and not pending then return end
  if type(now)~='number' or (last_clock and now<last_clock) then M.stop_all('Clock unavailable or reset');last_clock=nil;return end;last_clock=now
- if now<next_tick then return end;next_tick=now+(pending and 1000 or 5000)
+ if now<next_tick then return end;next_tick=now+(pending and 250 or 500)
  local ok,v=pcall(function() local d=snapshot();if enabled then assert(same(d,identity),'Nightclub identity changed') end;if not verify(d,now) then return 'Awaiting stock confirmation' end;if enabled then if not idle() then return 'Waiting for idle transactions' end;return step(d,nil,now) end;return status end)
  if ok then status=v else M.stop_all('Stopped: '..tostring(v):gsub('^.-:%d+: ','')) end
 end
